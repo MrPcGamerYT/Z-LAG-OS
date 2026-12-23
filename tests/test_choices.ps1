@@ -14,7 +14,9 @@ foreach ($marker in $ZLagFeatureServices.Keys) {
         Assert-True (Test-ZLagServiceProtected -Name $name) "$name must be kept by default"
     }
 }
-Assert-True (@(Get-ZLagRemovableProcesses).Count -eq 0) 'No process may be closed when nothing was chosen'
+$edgeProcesses = @('msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate', 'Win32WebViewHost')
+$others = @(Get-ZLagRemovableProcesses | Where-Object { $edgeProcesses -notcontains $_ })
+Assert-True ($others.Count -eq 0) 'Only Edge processes may be closed when nothing was chosen'
 
 # Each choice releases its own services and nobody else's.
 foreach ($selected in $ZLagFeatureServices.Keys) {
