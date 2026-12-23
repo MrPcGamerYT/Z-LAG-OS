@@ -27,7 +27,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUNNER_LABEL: ${{ matrix.os }}
-        run: ./tests/visual_test.ps1
+        run: |
+          try { ./tests/visual_test.ps1 } catch {
+              Write-Host "::error::$(("$_ @ $($_.InvocationInfo.PositionMessage)") -replace '\r?\n', '%0A')"; exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
