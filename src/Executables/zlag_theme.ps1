@@ -121,6 +121,25 @@ function Install-ZLagEffect {
     }
 }
 
+# TranslucentTB needs Microsoft's Visual C++ runtime, which a fresh PC may lack.
+# The installer does nothing if the same or a newer version is already there.
+function Install-ZLagVcRuntime {
+    $setup = Join-Path $env:TEMP 'zlag-vc_redist.x64.exe'
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        (New-Object Net.WebClient).DownloadFile('https://aka.ms/vs/17/release/vc_redist.x64.exe', $setup)
+        $signature = Get-AuthenticodeSignature -LiteralPath $setup
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw 'the download is not signed by Microsoft'
+        }
+        Start-Process -FilePath $setup -ArgumentList '/install', '/quiet', '/norestart' -Wait
+    } catch {
+        Write-Output ('[Z-LAG] Visual C++ runtime not installed: ' + $_.Exception.Message)
+    } finally {
+        Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function New-ZLagStartupLink {
     param([string]$Target)
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($barLink)
@@ -171,6 +190,7 @@ if ($fxTaskbar -and $isWin11 -and $is64) {
                 maximized_window_appearance = @{ enabled = $true; accent = 'opaque'; color = '#0A0520FF'; show_peek = $true; show_line = $true }
             }
             Set-Content -LiteralPath (Join-Path $exe.DirectoryName 'settings.json') -Value ($settings | ConvertTo-Json -Depth 4) -Encoding Ascii
+            Install-ZLagVcRuntime
             $barTarget = $exe.FullName
         }
     }
@@ -187,7 +207,9 @@ if ($fxTaskbar -and $isWin11 -and $is64) {
 }
 if ($barTarget) {
     New-ZLagStartupLink $barTarget
-    Set-ThemeValue $ZLagKey 'FxTaskbarInstalled' 1
+    if (-not $isWin11 -or (Test-Path (Join-Path $env:SystemRoot 'System32\msvcp140.dll'))) {
+        Set-ThemeValue $ZLagKey 'FxTaskbarInstalled' 1
+    }
 }
 
 # A Start menu entry to undo the optional effects at any time.

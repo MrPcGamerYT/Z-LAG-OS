@@ -80,8 +80,6 @@ actions:
       exeDir: true
       command: '.\protect_gpu_apps.ps1'
 
-  - !writeStatus: {status: "Downloading & Installing Visual C++ AIO, DirectX, and .NET Runtime..."}
-
   - !writeStatus: {status: 'Installing utilities'}
   - !powerShell:
     command: '.\software.ps1'
