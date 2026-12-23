@@ -94,6 +94,7 @@ Set-Content -LiteralPath (Join-Path $env:SystemRoot 'Resources\Themes\ZLAG-Neon.
 $fxRoot = Join-Path $env:ProgramFiles 'Z LAG\Effects'
 $blurDir = Join-Path $fxRoot 'ExplorerBlurMica'
 $barDir = Join-Path $env:LOCALAPPDATA 'Z-LAG\TranslucentTB'
+$dockDir = Join-Path $fxRoot 'TaskbarX'
 $barLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Taskbar.lnk'
 
 # Uses the copy packaged inside the playbook; a build without it downloads the
@@ -141,9 +142,10 @@ function Install-ZLagVcRuntime {
 }
 
 function New-ZLagStartupLink {
-    param([string]$Target)
+    param([string]$Target, [string]$Arguments)
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($barLink)
     $link.TargetPath = $Target
+    $link.Arguments = $Arguments
     $link.WorkingDirectory = Split-Path -Parent $Target
     $link.Save()
 }
@@ -155,11 +157,10 @@ if ($oldDll) {
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
 }
-Stop-Process -Name TranslucentTB, ZLagTaskbar -Force -ErrorAction SilentlyContinue
+Stop-Process -Name TranslucentTB, TaskbarX -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $barLink -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath (Join-Path $fxRoot 'ZLagTaskbar.exe') -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath $ZLagKey -Name 'FxTaskbarInstalled' -ErrorAction SilentlyContinue
-foreach ($dir in @($blurDir, $barDir)) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($dir in @($blurDir, $barDir, $dockDir)) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 
 $is64 = $env:PROCESSOR_ARCHITECTURE -eq 'AMD64'
 $isWin11 = [Environment]::OSVersion.Version.Build -ge 22000
@@ -178,14 +179,16 @@ if ($fxExplorer -and $is64) {
     }
 }
 
-# Taskbar: Windows 11 uses TranslucentTB; Windows 10 uses our own small helper.
+# Taskbar: Windows 11 (centred natively) uses TranslucentTB for transparency;
+# Windows 10 uses TaskbarX for transparency and dock-style centred icons.
 $barTarget = $null
+$barArguments = ''
 if ($fxTaskbar -and $isWin11 -and $is64) {
     if (Install-ZLagEffect 'TranslucentTB' 'https://github.com/TranslucentTB/TranslucentTB/releases/download/2026.4/TranslucentTB-portable-x64.zip' '7c0007cc1a1a1f6a3124fee3551fc3653a301d3162aeba78ed9ecf4cdd16aea3' $barDir) {
         $exe = Get-ChildItem -LiteralPath $barDir -Recurse -Filter 'TranslucentTB.exe' | Select-Object -First 1
         if ($exe) {
             $settings = @{
-                desktop_appearance          = @{ accent = 'acrylic'; color = '#14083C99'; show_peek = $true; show_line = $false }
+                desktop_appearance          = @{ accent = 'clear'; color = '#14083C40'; show_peek = $true; show_line = $false }
                 visible_window_appearance   = @{ enabled = $false }
                 maximized_window_appearance = @{ enabled = $true; accent = 'opaque'; color = '#0A0520FF'; show_peek = $true; show_line = $true }
             }
@@ -194,19 +197,18 @@ if ($fxTaskbar -and $isWin11 -and $is64) {
             $barTarget = $exe.FullName
         }
     }
-} elseif ($fxTaskbar -and -not $isWin11) {
-    try {
-        New-Item -ItemType Directory -Path $fxRoot -Force | Out-Null
-        $helper = Join-Path $fxRoot 'ZLagTaskbar.exe'
-        Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'zlag_taskbar.cs') -Raw) `
-            -OutputAssembly $helper -OutputType WindowsApplication -ErrorAction Stop
-        $barTarget = $helper
-    } catch {
-        Write-Output ('[Z-LAG] Skipped taskbar effect: ' + $_.Exception.Message)
+} elseif ($fxTaskbar -and -not $isWin11 -and $is64) {
+    if (Install-ZLagEffect 'TaskbarX' 'https://github.com/ChrisAnd1998/TaskbarX/releases/download/1.7.8.0/TaskbarX_1.7.8.0_x64.zip' 'ab192d20ed1ff6a88fef856b1a0dcf997e5022437c09a686c28356b43dc5a3e2' $dockDir) {
+        $exe = Get-ChildItem -LiteralPath $dockDir -Recurse -Filter 'TaskbarX.exe' | Select-Object -First 1
+        if ($exe) {
+            # Transparent taskbar, smoothly centred icons, idle while a game is full screen.
+            $barArguments = '-tbs=1 -as=cubiceaseinout -asp=300 -cfsa=1'
+            $barTarget = $exe.FullName
+        }
     }
 }
 if ($barTarget) {
-    New-ZLagStartupLink $barTarget
+    New-ZLagStartupLink $barTarget $barArguments
     if (-not $isWin11 -or (Test-Path (Join-Path $env:SystemRoot 'System32\msvcp140.dll'))) {
         Set-ThemeValue $ZLagKey 'FxTaskbarInstalled' 1
     }
@@ -223,8 +225,9 @@ if ($fxTaskbar -or $fxExplorer) {
         'net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath ''%~f0''" & exit /b)',
         'for /r "%~dp0ExplorerBlurMica" %%F in (ExplorerBlurMica.dll) do if exist "%%F" regsvr32 /s /u "%%F"',
         'taskkill /f /im TranslucentTB.exe >nul 2>&1',
-        'taskkill /f /im ZLagTaskbar.exe >nul 2>&1',
-        'del /f /q "%~dp0ZLagTaskbar.exe" >nul 2>&1',
+        'for /r "%~dp0TaskbarX" %%F in (TaskbarX.exe) do if exist "%%F" start "" /wait "%%F" -stop',
+        'taskkill /f /im TaskbarX.exe >nul 2>&1',
+        'rmdir /s /q "%~dp0TaskbarX" >nul 2>&1',
         ('del /f /q "' + $barLink + '" >nul 2>&1'),
         ('rmdir /s /q "' + $barDir + '" >nul 2>&1'),
         'taskkill /f /im explorer.exe >nul 2>&1',

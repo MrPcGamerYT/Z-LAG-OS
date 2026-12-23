@@ -50,7 +50,7 @@ Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Adva
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarMn'           0 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'EnableSnapAssistFlyout' 0 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'DisallowShaking'     1 'DWord'
-Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl'           0 'DWord'
+Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl'           1 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa'           0 'DWord'
 if ($compat.SupportsTaskbarSi) {
     Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarSi'           0 'DWord'

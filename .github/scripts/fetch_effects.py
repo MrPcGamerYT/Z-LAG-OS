@@ -14,7 +14,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 EXECUTABLES = ROOT / 'src' / 'Executables'
-REQUIRED = {'ExplorerBlurMica': 'ExplorerBlurMica.dll', 'TranslucentTB': 'TranslucentTB.exe'}
+REQUIRED = {'ExplorerBlurMica': 'ExplorerBlurMica.dll', 'TranslucentTB': 'TranslucentTB.exe',
+            'TaskbarX': 'TaskbarX.exe'}
 
 
 def download(url):

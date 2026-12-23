@@ -139,15 +139,16 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Optional effects** (unticked), for Windows 10 and 11 (64-bit):
+**Dock taskbar and effects**, for Windows 10 and 11 (64-bit). Windows 11 always gets centred taskbar icons.
 
-| Effect | Windows 10 | Windows 11 |
-| :--- | :--- | :--- |
-| Translucent taskbar | Z LAG's own helper ([source](src/Executables/zlag_taskbar.cs)) | [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) 2026.4 |
-| Blurred File Explorer | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0, acrylic |
+| Effect | Default | Windows 10 | Windows 11 |
+| :--- | :--- | :--- | :--- |
+| Transparent taskbar dock | ticked | [TaskbarX](https://github.com/ChrisAnd1998/TaskbarX) 1.7.8.0: transparent, centred icons | [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) 2026.4: transparent |
+| Blurred File Explorer | unticked | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0, acrylic |
 
 The third-party programs are packed into the playbook at build time, from fixed releases checked by SHA-256. On Windows 11 the taskbar effect also downloads Microsoft's Visual C++ runtime. Remove the effects with **Remove Z LAG effects** in the Start menu. Things to know:
 
+- TaskbarX is no longer maintained (archived by its author).
 - They hook into Windows Explorer and can stop working, or make Explorer crash, after a Windows update. Holding Esc while Explorer starts disables the blur DLL so you can remove it.
 - Antivirus or anti-cheat software may object to them.
 - They turn Windows transparency on, which uses a little GPU on the desktop.

@@ -17,7 +17,7 @@ if (-not (Test-Path $adv)) { New-Item -Path $adv -Force | Out-Null }
 
 if ($isWin11) {
     Write-Host "[Z-LAG] Windows 11 (build $build) - applying Win11 taskbar tweaks"
-    Set-ItemProperty -Path $adv -Name "TaskbarAl"           -Value 0 -Type DWord -Force   # left-align icons
+    Set-ItemProperty -Path $adv -Name "TaskbarAl"           -Value 1 -Type DWord -Force   # centred icons (dock style)
     if ($compat.SupportsTaskbarSi) {
         Set-ItemProperty -Path $adv -Name "TaskbarSi" -Value 0 -Type DWord -Force
     } else {
