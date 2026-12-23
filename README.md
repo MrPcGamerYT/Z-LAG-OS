@@ -144,7 +144,7 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 | Effect | Default | Windows 10 | Windows 11 |
 | :--- | :--- | :--- | :--- |
 | Transparent taskbar dock | ticked | [TaskbarX](https://github.com/ChrisAnd1998/TaskbarX) 1.7.8.0: transparent, centred icons | [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) 2026.4: transparent |
-| Blurred File Explorer | unticked | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0, acrylic |
+| Blurred File Explorer | unticked | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0: violet tint (see-through blur did not appear in CI testing) |
 
 The third-party programs are packed into the playbook at build time, from fixed releases checked by SHA-256. On Windows 11 the taskbar effect also downloads Microsoft's Visual C++ runtime. Remove the effects with **Remove Z LAG effects** in the Start menu. Things to know:
 
