@@ -770,6 +770,7 @@ def validate_choice_contract() -> None:
         "wuauserv": "updates-off", "UsoSvc": "updates-off", "WaaSMedicSvc": "updates-off",
         "OneSyncSvc": "ms-remove", "MapsBroker": "ms-remove", "PhoneSvc": "ms-remove",
         "WpnService": "notifications-off", "VSS": "restore-off", "SwPrv": "restore-off",
+        "WbioSrvc": "pc-desktop", "SensorService": "pc-desktop",
     }
     services = (TASKS / "10_services.yml").read_text(encoding="utf-8-sig")
     for name, option in owners.items():
@@ -782,7 +783,7 @@ def validate_choice_contract() -> None:
     for task, option in (("05_RemoveStoreServices", "store-disable"), ("07_defenderAggressive", "defender-disable"),
                          ("08_RemoveBluetooth", "bluetooth-disable"), ("09_RemoveWiFi", "wifi-disable"),
                          ("13_blockUpdates", "updates-off"), ("15_notifications", "notifications-off"),
-                         ("17_removeOneDrive", "ms-remove"), ("20_edgeRemoval", "edge-remove")):
+                         ("17_removeOneDrive", "ms-remove")):
         if not re.search(rf"!task: \{{path: 'Tasks\\\\{task}\.yml', option: '{option}'\}}", main):
             fail(f"main.yml: {task} must be gated on {option}")
 
@@ -793,6 +794,12 @@ def validate_choice_contract() -> None:
         for token in ("XblAuthManager", "XboxGipSvc", "GameXc", "ClickToRunSvc", "WslService"):
             if token in text:
                 fail(f"{name}: {token} is preserved (gaming / user software)")
+
+    if not re.search(r"!task: \{path: 'Tasks\\\\20_edgeRemoval\.yml'\}", main):
+        fail("main.yml: Edge removal must always run")
+    for name in ("set_power_plan.ps1", "disable_network_offload.ps1"):
+        if "Test-ZLagChoice 'DesktopPc'" not in (EXECUTABLES / name).read_text(encoding="utf-8-sig"):
+            fail(f"{name}: battery-affecting tweaks must respect the desktop/laptop choice")
 
     # The user's startup entries (GPU control panels, launchers) are preserved.
     for path in [*EXECUTABLES.glob("*.ps1"), *TASKS.glob("*.yml")]:

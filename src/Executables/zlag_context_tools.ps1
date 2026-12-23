@@ -189,12 +189,11 @@ function Invoke-ZLagGameBoost {
     # Only close things the user chose to remove in the installer. Anything they
     # kept (browser, OneDrive, Teams, Windows Security...) is left running.
     $choices = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue
-    $bloat = @('GameBarPresenceWriter', 'SearchHost', 'mobsync')
+    $bloat = @('GameBarPresenceWriter', 'SearchHost', 'mobsync', 'msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate')
     if ($choices.RemoveMsServices -eq 1) {
         $bloat += @('OneDrive', 'Widgets', 'WidgetService', 'Copilot', 'YourPhone', 'PhoneExperienceHost',
                     'Teams', 'ms-teams', 'SkypeBackgroundHost')
     }
-    if ($choices.RemoveEdge -eq 1) { $bloat += @('msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate') }
     if ($choices.DefenderRemoved -eq 1) { $bloat += 'SecurityHealthSystray' }
     $killed = 0
     foreach ($name in $bloat) {

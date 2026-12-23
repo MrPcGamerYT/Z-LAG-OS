@@ -248,6 +248,7 @@ foreach ($name in $processNames) {
 Write-ZLagLog 'Removing Edge and WebView AppX packages...'
 $edgePackageNames = @(
     'Microsoft.Edge',
+    'Microsoft.Edge.GameAssist',
     'Microsoft.EdgeDev',
     'Microsoft.EdgeKiosk',
     'Microsoft.EdgeWebView',

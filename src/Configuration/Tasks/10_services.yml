@@ -18,7 +18,7 @@ actions:
   - !service: {name: 'PcaSvc', operation: change, startup: 4}
   - !service: {name: 'SysMain', operation: change, startup: 4}
   - !service: {name: 'WSearch', operation: change, startup: 4}
-  - !service: {name: 'WbioSrvc', operation: change, startup: 4}
+  - !service: {name: 'WbioSrvc', operation: change, startup: 4, option: 'pc-desktop'}
   - !service: {name: 'MapsBroker', operation: change, startup: 4, option: 'ms-remove'}
   - !service: {name: 'Fax', operation: change, startup: 4, option: 'printing-remove'}
   - !service: {name: 'RetailDemo', operation: change, startup: 4}
@@ -52,9 +52,9 @@ actions:
   - !service: {name: 'TabletInputService', operation: change, startup: 3}
   - !service: {name: 'StiSvc', operation: change, startup: 4, option: 'printing-remove'}
   - !service: {name: 'wisvc', operation: change, startup: 4, option: 'ms-remove'}
-  - !service: {name: 'SensorDataService', operation: change, startup: 4}
-  - !service: {name: 'SensorService', operation: change, startup: 4}
-  - !service: {name: 'SensrSvc', operation: change, startup: 4}
+  - !service: {name: 'SensorDataService', operation: change, startup: 4, option: 'pc-desktop'}
+  - !service: {name: 'SensorService', operation: change, startup: 4, option: 'pc-desktop'}
+  - !service: {name: 'SensrSvc', operation: change, startup: 4, option: 'pc-desktop'}
   - !service: {name: 'WpnService', operation: change, startup: 4, option: 'notifications-off'}
   - !service: {name: 'BcastDVRUserService', operation: change, startup: 4}
   - !service: {name: 'OneSyncSvc', operation: change, startup: 4, option: 'ms-remove'}

@@ -172,7 +172,8 @@ function Test-ZLagProtectedVendor {
     return ($hay -match 'nvidia|amd|advanced micro devices|intel')
 }
 Log "Removing Windows 11-only bloat apps and WebView host packages..."
-$Win11Packages = @()
+# Edge / WebView2 hosts are always removed.
+$Win11Packages = @("Microsoft.Win32WebViewHost","Microsoft.EdgeWebView")
 if (Test-ZLagChoice 'RemoveMsServices') {
     $Win11Packages += @(
         "Microsoft.Windows.Ai","Microsoft.Copilot","Clipchamp.Clipchamp",
@@ -183,9 +184,6 @@ if (Test-ZLagChoice 'RemoveMsServices') {
         "Microsoft.GetHelp","Microsoft.Getstarted","Microsoft.Todos",
         "Microsoft.WindowsCamera","Microsoft.WindowsMaps","Microsoft.WindowsSoundRecorder"
     )
-}
-if (Test-ZLagChoice 'RemoveEdge') {
-    $Win11Packages += @("Microsoft.Win32WebViewHost","Microsoft.EdgeWebView")
 }
 foreach ($Pkg in $Win11Packages) {
     Get-AppxPackage -AllUsers -Name "*$Pkg*" -ErrorAction SilentlyContinue |
@@ -243,4 +241,4 @@ Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" 
 #        final reboot) - restarting explorer under TrustedInstaller would leave
 #        the user without a desktop.
 Log "Windows 11 extra process floor applied. Reboot for full effect."
-Log "Protected: Wi-Fi / Bluetooth / Ethernet and AppX shell + app launching. Edge/WebView2 follow your choice."
+Log "Protected: Wi-Fi / Bluetooth / Ethernet and AppX shell + app launching. Edge/WebView2 are removed."

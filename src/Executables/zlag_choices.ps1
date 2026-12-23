@@ -3,6 +3,7 @@
 # ------------------------------------------------------------------------------
 # Every option the user picks is saved as a marker under HKLM:\SOFTWARE\Z-LAG-OS.
 # Marker = 1 means "the user chose to remove/disable this". No marker = KEEP.
+# (DesktopPc = 1 releases the services that only a laptop needs.)
 #
 # RULE: no script may stop, disable or delete something that belongs to a kept
 # feature. Debloat passes dot-source this file and ask Test-ZLagServiceProtected
@@ -23,7 +24,9 @@ $ZLagFeatureServices = [ordered]@{
                              'CloudBackupRestoreSvc', 'MapsBroker', 'PhoneSvc', 'WalletService', 'lfsvc',
                              'CaptureService', 'NPSMSvc', 'UdkUserSvc', 'cbdhsvc', 'wisvc')
     StoreRemoved         = @('PushToInstall')
-    RemoveEdge           = @('edgeupdate', 'edgeupdatem', 'MicrosoftEdgeElevationService')
+    # Marker 1 = desktop. A laptop keeps fingerprint, camera and sensor services.
+    DesktopPc            = @('WbioSrvc', 'FrameServer', 'FrameServerMonitor', 'SensorService',
+                             'SensorDataService', 'SensrSvc')
     DisableNotifications = @('WpnService', 'WpnUserService')
     DisableRestore       = @('VSS', 'SwPrv', 'SDRSVC', 'wbengine', 'vds', 'smphost')
     DisableBluetooth     = @('bthserv', 'BTAGService', 'bthpriv', 'BluetoothUserService', 'BthAvctpSvc', 'bthHFSrv')
@@ -67,14 +70,12 @@ function Test-ZLagServiceProtected {
 
 # Processes that may only be closed when the matching removal was chosen.
 function Get-ZLagRemovableProcesses {
-    $names = @()
+    # Edge and WebView2 are always removed by this playbook.
+    $names = @('msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate', 'Win32WebViewHost')
     if (Test-ZLagChoice 'RemoveMsServices') {
         $names += @('OneDrive', 'Teams', 'ms-teams', 'SkypeBackgroundHost', 'YourPhone', 'PhoneExperienceHost',
                     'CrossDevice', 'Widgets', 'WidgetService', 'Copilot', 'Recall', 'Cortana', 'Clipchamp',
                     'PowerAutomate', 'DevHome')
-    }
-    if (Test-ZLagChoice 'RemoveEdge') {
-        $names += @('msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate', 'Win32WebViewHost')
     }
     if (Test-ZLagChoice 'DefenderRemoved') { $names += 'SecurityHealthSystray' }
     return $names

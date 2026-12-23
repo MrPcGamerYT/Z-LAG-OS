@@ -13,7 +13,7 @@
 ---
 
 ### ⚠️ CRITICAL DISCLAIMER
-This playbook applies **aggressive system-wide modifications**: it disables telemetry, many background services and some Windows features, and modifies power and scheduler policies. Depending on your choices it can also remove Defender, Windows Update, printing, Edge and Microsoft apps. It is designed for **performance-critical gaming environments only**. Back up your files and use a **Local Offline Account**.
+This playbook applies **aggressive system-wide modifications**: it disables telemetry, many background services and some Windows features, and modifies power and scheduler policies. It always removes Edge and WebView2, and depending on your choices Defender, Windows Update, printing and Microsoft apps. It is designed for **performance-critical gaming environments only**. Back up your files and use a **Local Offline Account**.
 
 ---
 
@@ -120,6 +120,7 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 
 | Option | Default | If you choose to remove / turn off |
 | :--- | :--- | :--- |
+| Desktop or laptop | Laptop | Not a removal. See below |
 | Browser | Chrome | Installs Chrome, Brave, Opera GX, or nothing |
 | Windows Defender | Keep | Engine, services, Windows Security app, right-click scan entry, tray icon, settings page. SmartScreen is turned off too |
 | Bluetooth | Keep | Services, devices, Send To entry, settings page |
@@ -128,13 +129,22 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 | Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. **Gaming Services and Xbox are always kept** |
 | Printing and scanning | Keep | Spooler and scan services, Print menu entries, Print to PDF, settings page |
 | Windows Update | On | Update services, policies, hosts, tasks, settings page |
-| Extras (unticked) | Keep | Remove Edge and WebView2 · turn off notifications · turn off System Restore and backup · rename the PC |
+| Extras (unticked) | Keep | turn off notifications · turn off System Restore and backup · rename the PC |
 
 **Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V, WSL and Gaming Services.
 
 After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with PASS, or CHECK if it needs a restart or a look.
 
-> If you remove Edge and choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
+**Edge and WebView2 are always removed.** If you choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
+
+**Desktop or laptop.** Plugged in, both get the same maximum performance.
+
+| | Desktop | Laptop |
+| :--- | :--- | :--- |
+| On battery | not applicable | efficient boost, core parking, screen off 5 min, sleep 15 min, USB and PCIe power saving |
+| Power throttling, network adapter power saving, USB device power saving | off | left on |
+| Hibernation | off | kept |
+| Fingerprint, camera service, sensors | disabled | kept |
 
 ---
 
@@ -267,7 +277,8 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 <details>
 <summary><b>v6.0 — Your choice for every removal</b></summary>
 
-- New separate options: Microsoft apps and services, printing, Windows Update on/off, Edge, notifications, System Restore, PC rename
+- New separate options: Microsoft apps and services, printing, Windows Update on/off, notifications, System Restore, PC rename
+- Desktop or laptop question with a battery-saving profile for laptops
 - "Remove Store" now removes the Store only; Gaming Services and Xbox are never removed
 - Debloat passes and the boot watchdog check your choices before disabling a service
 - Removing Defender also removes the Windows Security app entry and the right-click scan entry

@@ -18,7 +18,7 @@ actions:
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemoveMsServices', type: REG_DWORD, data: '1', option: 'ms-remove'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemovePrinting', type: REG_DWORD, data: '1', option: 'printing-remove'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableUpdates', type: REG_DWORD, data: '1', option: 'updates-off'}
-  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemoveEdge', type: REG_DWORD, data: '1', option: 'edge-remove'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DesktopPc', type: REG_DWORD, data: '1', option: 'pc-desktop'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableNotifications', type: REG_DWORD, data: '1', option: 'notifications-off'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableRestore', type: REG_DWORD, data: '1', option: 'restore-off'}
   - !powerShell:

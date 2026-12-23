@@ -128,8 +128,15 @@ Add-ZLagResult 'Microsoft Store' 'StoreRemoved' { -not (Get-AppxPackage -AllUser
 Add-ZLagResult 'Microsoft apps and services' 'RemoveMsServices' { Test-ZLagServicesDisabled @('OneSyncSvc', 'MapsBroker', 'PhoneSvc') }
 Add-ZLagResult 'Printing' 'RemovePrinting' { Test-ZLagServicesDisabled @('Spooler', 'PrintNotify') }
 Add-ZLagResult 'Windows Update' 'DisableUpdates' { Test-ZLagServicesDisabled @('wuauserv', 'UsoSvc') }
-Add-ZLagResult 'Microsoft Edge / WebView2' 'RemoveEdge' {
-    -not (Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
+$edgeState = 'PASS'
+if (Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") { $edgeState = 'CHECK' }
+$report.Add("[$edgeState] Microsoft Edge / WebView2: removed (always)")
+$hasBattery = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+if (Test-ZLagChoice 'DesktopPc') {
+    if ($hasBattery) { $report.Add('[CHECK] PC type: you chose Desktop, but a battery (laptop or UPS) was found') }
+    else { $report.Add('[PASS] PC type: Desktop, maximum performance') }
+} else {
+    $report.Add('[PASS] PC type: Laptop, full power plugged in, battery saving unplugged')
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }

@@ -64,8 +64,8 @@ actions:
   - !status: {status: 'Enabling dark theme'}
   - !task: {path: 'Tasks\\19_darkTheme.yml'}
 
-  - !status: {status: 'Removing Microsoft Edge and WebView2 (verified setup pass)', option: 'edge-remove'}
-  - !task: {path: 'Tasks\\20_edgeRemoval.yml', option: 'edge-remove'}
+  - !status: {status: 'Removing Microsoft Edge and WebView2 (verified setup pass)'}
+  - !task: {path: 'Tasks\\20_edgeRemoval.yml'}
 
   # FIX 1: Secure build check restriction enforced safely on BOTH lines
   - !status: {status: 'Windows 11 specific optimizations', builds: ['>=22000']}

@@ -142,6 +142,7 @@ actions:
       value: 'PowerThrottlingOff'
       type: REG_DWORD
       data: 1
+      option: 'pc-desktop'
 
   # =========================
   # GPU SCHEDULING (HAGS) - GPU-AWARE DECISION
