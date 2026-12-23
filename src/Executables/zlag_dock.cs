@@ -3,6 +3,7 @@
 //   --glass   see-through File Explorer windows (violet title bar on Windows 11)
 //   --stop    ask the running copy to exit and put everything back
 //   --restore show the Windows taskbar again (if the dock was ever killed)
+// It restarts itself after a crash. The tray icons are handled in zlag_tray.cs.
 // Nothing is injected into other programs. Compiled on the PC by zlag_theme.ps1
 // with the .NET Framework that ships with Windows, so it must stay C# 5.
 using System;
@@ -17,6 +18,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+
+[assembly: System.Reflection.AssemblyTitle("Z LAG Dock")]
+[assembly: System.Reflection.AssemblyProduct("Z LAG Dock")]
+[assembly: System.Reflection.AssemblyCompany("Z LAG")]
+[assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
 
 namespace ZLag
 {
@@ -37,7 +43,7 @@ namespace ZLag
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder text, int max);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr w, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] public static extern int SetWindowLong(IntPtr w, int index, int value);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr w, int command);
@@ -81,7 +87,20 @@ namespace ZLag
 
     internal static class Taskbar
     {
-        private static IntPtr Window { get { return Native.FindWindow("Shell_TrayWnd", null); } }
+        // Explorer's taskbar, never the dock's own tray window of the same name.
+        public static IntPtr Own = IntPtr.Zero;
+        public static IntPtr Window
+        {
+            get
+            {
+                IntPtr w = IntPtr.Zero;
+                while ((w = Native.FindWindowEx(IntPtr.Zero, w, "Shell_TrayWnd", null)) != IntPtr.Zero)
+                {
+                    if (w != Own) { return w; }
+                }
+                return IntPtr.Zero;
+            }
+        }
 
         private static void SetAutoHide(bool autoHide)
         {
@@ -149,6 +168,14 @@ namespace ZLag
         public List<IntPtr> Windows = new List<IntPtr>();
     }
 
+    internal sealed class Item
+    {
+        public Rectangle Area;
+        public string Kind;        // z, app, tray, status, arrow, clock
+        public App App;
+        public TrayIcon Icon;
+    }
+
     internal sealed class Dock : Form
     {
         private readonly float scale;
@@ -156,7 +183,10 @@ namespace ZLag
         private readonly List<string> pins = new List<string>();
         private readonly List<string> order = new List<string>();
         private readonly List<App> apps = new List<App>();
-        private readonly List<Rectangle> slots = new List<Rectangle>();
+        private readonly List<Item> slots = new List<Item>();
+        private readonly ToolTip tip = new ToolTip();
+        private TrayHost host;
+        private readonly string layoutFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zlagdock-layout.txt");
         private readonly string pinFile = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Z-LAG\\dock-pins.txt");
         private readonly int taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
@@ -323,10 +353,15 @@ namespace ZLag
 
         private void Draw()
         {
-            int icon = S(40), gap = S(12), pad = S(12), height = S(62), lift = S(14), clockWidth = S(78), tray = S(24);
-            dockWidth = pad * 2 + (apps.Count + 1) * (icon + gap) + S(14) + tray + gap + clockWidth;
+            int icon = S(40), gap = S(12), pad = S(12), height = S(62), lift = S(14), clockWidth = S(78), arrowWidth = S(24);
+            int small = S(20), smallGap = S(8), statusWidth = S(46);
+            List<TrayIcon> trayIcons = host != null ? host.Visible() : new List<TrayIcon>();
+            int trayWidth = trayIcons.Count * (small + smallGap);
+            dockWidth = pad * 2 + (apps.Count + 1) * (icon + gap) + S(14) + trayWidth + statusWidth + smallGap
+                        + arrowWidth + gap + clockWidth;
             int width = dockWidth + S(20), fullHeight = height + lift;
             Rectangle screen = Screen.PrimaryScreen.Bounds;
+            int left = screen.Left + (screen.Width - width) / 2, windowTop = screen.Bottom - fullHeight - S(6);
 
             using (Bitmap canvas = new Bitmap(width, fullHeight, PixelFormat.Format32bppArgb))
             {
@@ -349,9 +384,8 @@ namespace ZLag
                     int x = S(10) + pad, top = lift + S(9);
                     for (int i = 0; i <= apps.Count; i++)
                     {
-                        Rectangle slot = new Rectangle(x, top, icon, icon);
-                        slots.Add(slot);
-                        Rectangle draw = slot;
+                        Item item = AddSlot(i == 0 ? "z" : "app", new Rectangle(x, top, icon, icon));
+                        Rectangle draw = item.Area;
                         if (i == hover) { draw = new Rectangle(x - S(5), top - S(10), icon + S(10), icon + S(10)); }
                         if (i == 0)
                         {
@@ -360,6 +394,7 @@ namespace ZLag
                         else
                         {
                             App app = apps[i - 1];
+                            item.App = app;
                             g.DrawImage(IconFor(app), Rectangle.Inflate(draw, -S(2), -S(2)));
                             if (app.Windows.Count > 0)
                             {
@@ -378,17 +413,36 @@ namespace ZLag
                         }
                     }
 
-                    // Tray button (shows the Windows taskbar) and clock.
-                    Rectangle arrow = new Rectangle(x, top, tray, icon);
-                    slots.Add(arrow);
-                    using (Pen pen = new Pen(hover == apps.Count + 1 ? Color.White : Color.FromArgb(190, 175, 255), 2.2f * scale))
+                    // Notification-area icons of running apps.
+                    foreach (TrayIcon trayIcon in trayIcons)
                     {
-                        int cx = arrow.X + tray / 2, cy = arrow.Y + icon / 2;
+                        Item item = AddSlot("tray", new Rectangle(x, top + (icon - small) / 2, small, small));
+                        item.Icon = trayIcon;
+                        Rectangle draw = hover == slots.Count - 1 ? Rectangle.Inflate(item.Area, S(2), S(2)) : item.Area;
+                        g.DrawImage(trayIcon.Image, draw);
+                        x += small + smallGap;
+                    }
+
+                    // Network, volume and battery: opens quick settings, wheel changes volume.
+                    Item status = AddSlot("status", new Rectangle(x, top, statusWidth, icon));
+                    using (Font glyphs = new Font("Segoe MDL2 Assets", 10.5f))
+                    using (StringFormat middle = new StringFormat())
+                    {
+                        middle.Alignment = StringAlignment.Center;
+                        middle.LineAlignment = StringAlignment.Center;
+                        g.DrawString(StatusGlyphs(), glyphs, hover == slots.Count - 1 ? Brushes.White : Brushes.Gainsboro, status.Area, middle);
+                    }
+                    x += statusWidth + smallGap;
+
+                    // Arrow (shows the Windows taskbar) and clock.
+                    Item arrow = AddSlot("arrow", new Rectangle(x, top, arrowWidth, icon));
+                    using (Pen pen = new Pen(hover == slots.Count - 1 ? Color.White : Color.FromArgb(190, 175, 255), 2.2f * scale))
+                    {
+                        int cx = arrow.Area.X + arrowWidth / 2, cy = arrow.Area.Y + icon / 2;
                         g.DrawLines(pen, new Point[] { new Point(cx - S(6), cy + S(3)), new Point(cx, cy - S(3)), new Point(cx + S(6), cy + S(3)) });
                     }
-                    x += tray + gap;
-                    Rectangle clock = new Rectangle(x, top, clockWidth, icon);
-                    slots.Add(clock);
+                    x += arrowWidth + gap;
+                    AddSlot("clock", new Rectangle(x, top, clockWidth, icon));
                     using (Font time = new Font("Segoe UI Semibold", 11f))
                     using (Font date = new Font("Segoe UI", 8f))
                     using (StringFormat center = new StringFormat())
@@ -398,8 +452,45 @@ namespace ZLag
                         g.DrawString(DateTime.Now.ToShortDateString(), date, Brushes.Silver, new RectangleF(x, top + S(22), clockWidth, S(18)), center);
                     }
                 }
-                Push(canvas, screen.Left + (screen.Width - width) / 2, screen.Bottom - fullHeight - S(6));
+                WriteLayout(left, windowTop);
+                Push(canvas, left, windowTop);
             }
+        }
+
+        private Item AddSlot(string kind, Rectangle area)
+        {
+            Item item = new Item();
+            item.Kind = kind;
+            item.Area = area;
+            slots.Add(item);
+            return item;
+        }
+
+        // For the automated test only: written when the test has created the file.
+        private void WriteLayout(int left, int top)
+        {
+            if (!File.Exists(layoutFile)) { return; }
+            StringBuilder lines = new StringBuilder();
+            foreach (Item item in slots)
+            {
+                string name = item.Icon != null ? item.Icon.Tip : (item.App != null ? item.App.Title : "");
+                lines.AppendLine(item.Kind + "|" + (left + item.Area.X + item.Area.Width / 2) + "|"
+                                 + (top + item.Area.Y + item.Area.Height / 2) + "|" + name);
+            }
+            try { File.WriteAllText(layoutFile, lines.ToString()); }
+            catch (IOException) { }
+        }
+
+        private static string StatusGlyphs()
+        {
+            bool online = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
+            string text = (online ? "\uE774" : "\uEB55") + " \uE767";
+            PowerStatus power = SystemInformation.PowerStatus;
+            if ((power.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && power.BatteryLifePercent <= 1f)
+            {
+                text += " " + (char)(0xE850 + (int)Math.Round(power.BatteryLifePercent * 9));
+            }
+            return text;
         }
 
         private void Push(Bitmap canvas, int left, int top)
@@ -445,6 +536,7 @@ namespace ZLag
         public void Release()
         {
             Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
+            if (host != null) { host.Dispose(); host = null; }
             if (reserved && IsHandleCreated && !IsDisposed)
             {
                 Native.AppBarData data = BarData();
@@ -490,13 +582,15 @@ namespace ZLag
                 Reserve();
                 SetHidden(false);
             }
+            if (host != null) { host.Raise(); }
             Taskbar.Hide();
             if (FullScreenApp()) { SetHidden(true); return; }
             SetHidden(false);
             ReadWindows();
             StringBuilder state = new StringBuilder(DateTime.Now.ToString("g"));
             foreach (App app in apps) { state.Append('|').Append(app.Key).Append(app.Windows.Count).Append(app.Active); }
-            state.Append(Screen.PrimaryScreen.Bounds);
+            state.Append(Screen.PrimaryScreen.Bounds).Append(StatusGlyphs());
+            if (host != null) { host.Visible(); state.Append(host.Changes); }
             if (state.ToString() != signature) { signature = state.ToString(); Draw(); }
         }
 
@@ -505,7 +599,7 @@ namespace ZLag
         {
             for (int i = 0; i < slots.Count; i++)
             {
-                if (Rectangle.Inflate(slots[i], S(5), S(8)).Contains(point)) { return i; }
+                if (Rectangle.Inflate(slots[i].Area, S(4), S(8)).Contains(point)) { return i; }
             }
             return -1;
         }
@@ -513,7 +607,14 @@ namespace ZLag
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int slot = SlotAt(e.Location);
-            if (slot != hover) { hover = slot; Draw(); }
+            if (slot != hover)
+            {
+                hover = slot;
+                string text = slot < 0 ? "" : (slots[slot].Icon != null ? slots[slot].Icon.Tip
+                              : (slots[slot].App != null ? slots[slot].App.Title : ""));
+                Draw();
+                tip.SetToolTip(this, text);
+            }
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -541,15 +642,28 @@ namespace ZLag
             if (!Native.SetForegroundWindow(w)) { Native.SwitchToThisWindow(w, true); }
         }
 
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // Volume up or down, from anywhere on the dock.
+            byte key = e.Delta > 0 ? (byte)0xAF : (byte)0xAE;
+            Native.keybd_event(key, 0, 0, IntPtr.Zero);
+            Native.keybd_event(key, 0, 2, IntPtr.Zero);
+        }
+
         protected override void OnMouseUp(MouseEventArgs e)
         {
             int slot = SlotAt(e.Location);
             if (slot < 0) { return; }
-            if (e.Button == MouseButtons.Right) { ShowMenu(slot); return; }
-            if (slot == 0) { WinKey(0); }
-            else if (slot <= apps.Count)
+            Item item = slots[slot];
+            if (item.Kind == "tray")
             {
-                App app = apps[slot - 1];
+                if (host != null) { host.Click(item.Icon, e.Button == MouseButtons.Right, Cursor.Position); }
+            }
+            else if (e.Button == MouseButtons.Right) { ShowMenu(item); }
+            else if (item.Kind == "z") { WinKey(0); }
+            else if (item.Kind == "app")
+            {
+                App app = item.App;
                 if (app.Windows.Count == 0 || e.Button == MouseButtons.Middle) { Start(app.Path); }
                 else if (app.Active)
                 {
@@ -558,7 +672,8 @@ namespace ZLag
                 }
                 else { Focus(app.Windows[0]); }
             }
-            else if (slot == apps.Count + 1)
+            else if (item.Kind == "status") { WinKey((byte)'A'); }
+            else if (item.Kind == "arrow")
             {
                 trayTicks = 16;
                 SetHidden(true);
@@ -570,19 +685,19 @@ namespace ZLag
             else { WinKey(Environment.OSVersion.Version.Build >= 22000 ? (byte)'N' : (byte)'A'); }
         }
 
-        private void ShowMenu(int slot)
+        private void ShowMenu(Item item)
         {
             ContextMenuStrip menu = new ContextMenuStrip();
-            if (slot == 0)
+            if (item.Kind == "z")
             {
                 menu.Items.Add("Task Manager", null, delegate { Start("taskmgr.exe"); });
                 menu.Items.Add("Settings", null, delegate { Start("ms-settings:"); });
                 menu.Items.Add("File Explorer", null, delegate { Start("explorer.exe"); });
                 menu.Items.Add("Close Z LAG Dock", null, delegate { Application.ExitThread(); });
             }
-            else if (slot <= apps.Count)
+            else if (item.Kind == "app")
             {
-                App app = apps[slot - 1];
+                App app = item.App;
                 if (!app.Key.StartsWith("title:") && app.Path.Length > 0)
                 {
                     menu.Items.Add("Open new window", null, delegate { Start(app.Path); });
@@ -618,6 +733,7 @@ namespace ZLag
         public void Open()
         {
             Show();
+            host = new TrayHost();
             Reserve();
             Taskbar.Hide();
             Tick();
@@ -634,9 +750,34 @@ namespace ZLag
         [STAThread]
         private static void Main(string[] args)
         {
-            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Log((Exception)e.ExceptionObject); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Log((Exception)e.ExceptionObject); Environment.Exit(1); };
             try { Run(args); }
-            catch (Exception e) { Log(e); }
+            catch (Exception e) { Log(e); Environment.ExitCode = 1; }
+        }
+
+        // Like Explorer, the dock comes back by itself if it crashes or is killed.
+        private static void Supervise(string[] args, EventWaitHandle stop)
+        {
+            bool first;
+            using (new Mutex(true, "Local\\ZLagDockSupervisor", out first))
+            {
+                if (!first) { return; }
+                stop.Reset();
+                List<DateTime> failures = new List<DateTime>();
+                while (!stop.WaitOne(0))
+                {
+                    using (Process child = Process.Start(Application.ExecutablePath, string.Join(" ", args) + " --child"))
+                    {
+                        child.WaitForExit();
+                        if (child.ExitCode == 0) { return; }
+                    }
+                    Taskbar.Show();
+                    failures.RemoveAll(delegate(DateTime t) { return t < DateTime.Now.AddMinutes(-2); });
+                    failures.Add(DateTime.Now);
+                    if (failures.Count > 4) { return; }   // keep the normal taskbar instead
+                    Thread.Sleep(1500);
+                }
+            }
         }
 
         private static void Run(string[] args)
@@ -646,11 +787,11 @@ namespace ZLag
             using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\ZLagDockStop"))
             {
                 if (options.Contains("--stop")) { stop.Set(); return; }
+                if (!options.Contains("--child")) { Supervise(args, stop); return; }
                 bool first;
                 using (new Mutex(true, "Local\\ZLagDock", out first))
                 {
                     if (!first) { return; }
-                    stop.Reset();
                     Native.SetProcessDPIAware();
                     Application.EnableVisualStyles();
                     // Must be set before the first window exists.
@@ -666,14 +807,14 @@ namespace ZLag
                         if (glass != null) { glass.Apply(); }
                     };
                     // Never leave the PC without a taskbar.
-                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Application.ExitThread(); };
+                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Environment.ExitCode = 1; Application.ExitThread(); };
                     try
                     {
                         if (dock != null) { dock.Open(); }
                         timer.Start();
                         Application.Run();
                     }
-                    catch (Exception e) { Log(e); }
+                    catch (Exception e) { Log(e); Environment.ExitCode = 1; }
                     finally
                     {
                         if (dock != null) { dock.Release(); }

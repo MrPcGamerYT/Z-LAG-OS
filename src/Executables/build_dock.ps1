@@ -1,0 +1,15 @@
+# Compiles Z LAG Dock with the C# compiler that ships with Windows.
+param([Parameter(Mandatory = $true)][string]$Output)
+$ErrorActionPreference = 'Stop'
+$options = New-Object System.CodeDom.Compiler.CompilerParameters
+foreach ($reference in 'System.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll') {
+    [void]$options.ReferencedAssemblies.Add($reference)
+}
+$options.GenerateExecutable = $true
+$options.OutputAssembly = $Output
+$options.CompilerOptions = '/target:winexe /optimize /win32icon:"' + (Join-Path $PSScriptRoot 'Z_LAG_Theme\zlogo.ico') + '"'
+$sources = [string[]]@((Join-Path $PSScriptRoot 'zlag_dock.cs'), (Join-Path $PSScriptRoot 'zlag_tray.cs'))
+$result = (New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($options, $sources)
+if ($result.Errors.HasErrors) {
+    throw (($result.Errors | ForEach-Object { '{0}({1}): {2}' -f (Split-Path -Leaf $_.FileName), $_.Line, $_.ErrorText }) -join "`n")
+}

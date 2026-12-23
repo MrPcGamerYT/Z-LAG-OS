@@ -64,26 +64,38 @@ Start-Desktop
 # Runner-only paging file dialog.
 Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 
-$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Dock.lnk'
-$linked = Test-Path $link
-if ($linked) { Start-Process $link }
+# A tray icon from a "background app" that exists before the dock is (re)started.
+$layout = Join-Path $env:TEMP 'zlagdock-layout.txt'
+Set-Content $layout ''
+$clickFile = Join-Path $env:TEMP 'zlag-tray-click.txt'
+$trayApp = @"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+`$bitmap = New-Object Drawing.Bitmap 32, 32
+`$g = [Drawing.Graphics]::FromImage(`$bitmap); `$g.Clear([Drawing.Color]::Lime); `$g.Dispose()
+`$icon = New-Object Windows.Forms.NotifyIcon
+`$icon.Icon = [Drawing.Icon]::FromHandle(`$bitmap.GetHicon())
+`$icon.Text = 'ZLagTestApp'
+`$icon.add_MouseUp({ Set-Content '$clickFile' `$_.Button })
+`$icon.Visible = `$true
+[Windows.Forms.Application]::Run()
+"@
+$trayScript = Join-Path $env:TEMP 'zlag-tray-app.ps1'
+Set-Content $trayScript $trayApp
+$trayProcess = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $trayScript -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 8
+$task = Get-ScheduledTask -TaskName 'Z-LAG Dock' -ErrorAction SilentlyContinue
+$autoStarted = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
+if (-not $autoStarted) { Start-ScheduledTask -TaskName 'Z-LAG Dock'; Start-Sleep -Seconds 5 }
 Start-Process explorer.exe 'C:\Windows'
 Start-Process notepad.exe
 Start-Sleep -Seconds 4
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 8
 $running = (Get-Process explorer, ZLagDock -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
-Write-Host "::notice title=info2::dock link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
+Write-Host "::notice title=info2::running: $running, wallpaper present: $(Test-Path $wallpaper)"
 Save-Screen 'desktop'
-$exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
-if (-not (Get-Process ZLagDock -ErrorAction SilentlyContinue)) {
-    $direct = Start-Process $exe -ArgumentList '--dock', '--glass' -PassThru
-    Start-Sleep -Seconds 5
-    Write-Host "::notice title=info6::direct start exited: $($direct.HasExited) code: $(if ($direct.HasExited) { $direct.ExitCode }) exe: $(Test-Path $exe) logo: $(Test-Path (Join-Path (Split-Path $exe) 'zlogo.png'))"
-    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime', 'Application Error' } -MaxEvents 1 -ErrorAction SilentlyContinue |
-        ForEach-Object { Write-Host ('::notice title=info7::' + ($_.Message -replace '\s+', ' ')) }
-    Save-Screen 'direct'
-}
+$appEntry = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock' -ErrorAction SilentlyContinue).DisplayName
+Write-Host "::notice title=info8::task: $([bool]$task) started by setup: $autoStarted installed-apps entry: $appEntry"
 $log = Join-Path $env:TEMP 'zlagdock.log'
 if (Test-Path $log) { Write-Host ('::notice title=info5::' + ((Get-Content $log -Raw) -replace '\s+', ' ')) }
 
@@ -128,6 +140,15 @@ public static class ZT {
     [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
     public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(600); mouse_event(2,0,0,0,0); mouse_event(4,0,0,0,0); }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+    public static IntPtr ExplorerTray() {
+        IntPtr w = IntPtr.Zero;
+        while ((w = FindWindowEx(IntPtr.Zero, w, "Shell_TrayWnd", null)) != IntPtr.Zero) {
+            int id; GetWindowThreadProcessId(w, out id);
+            if (System.Diagnostics.Process.GetProcessById(id).ProcessName == "explorer") return w;
+        }
+        return IntPtr.Zero;
+    }
     public static IntPtr Dock(int pid) {
         IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr w, IntPtr l) { int id; GetWindowThreadProcessId(w, out id);
@@ -139,18 +160,31 @@ public static class ZT {
 [ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 3
-$dock = [ZT]::Dock((Get-Process ZLagDock).Id)
-$r = New-Object ZT+R
-[ZT]::GetWindowRect($dock, [ref]$r) | Out-Null
-$tray = [ZT]::FindWindow('Shell_TrayWnd', $null)
+$dockProcess = Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero } | Select-Object -First 1
+$dock = [ZT]::Dock($dockProcess.Id)
+function Get-Spot {
+    param([string]$Kind, [string]$Name)
+    foreach ($line in Get-Content $layout) {
+        $part = $line.Split('|')
+        if ($part[0] -eq $Kind -and (-not $Name -or $part[3] -eq $Name)) { return @([int]$part[1], [int]$part[2]) }
+    }
+}
+# Explorer's taskbar, not the dock's tray window of the same name.
+$tray = [ZT]::ExplorerTray()
 $hiddenBefore = -not [ZT]::IsWindowVisible($tray)
-$y = $r.T + 43
-[ZT]::Click($r.L + 42, $y)
+$spot = Get-Spot 'tray' 'ZLagTestApp'
+$trayInDock = [bool]$spot
+if ($spot) { [ZT]::Click($spot[0], $spot[1]); Start-Sleep -Seconds 2 }
+$trayClicked = Test-Path $clickFile
+Save-Screen 'trayicon'
+$spot = Get-Spot 'z'
+[ZT]::Click($spot[0], $spot[1])
 Start-Sleep -Seconds 4
 Save-Screen 'startmenu'
 [ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
 Start-Sleep -Seconds 2
-[ZT]::Click($r.Ri - 124, $y)
+$spot = Get-Spot 'arrow'
+[ZT]::Click($spot[0], $spot[1])
 Start-Sleep -Seconds 3
 $traySeen = [ZT]::IsWindowVisible($tray)
 Save-Screen 'tray'
@@ -177,12 +211,17 @@ $game.Close()
 Start-Sleep -Seconds 2
 $backAfterGame = [ZT]::IsWindowVisible($dock)
 
+# Kill the dock like a crash: it must come back by itself.
 $exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
+$child = Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero } | Select-Object -First 1
+Stop-Process -Id $child.Id -Force
+Start-Sleep -Seconds 8
+$revived = [bool](Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero })
 Start-Process $exe -ArgumentList '--stop' -Wait
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
-Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
-if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored)) {
+Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored trayIconInDock=$trayInDock trayIconClick=$trayClicked revivedAfterKill=$revived running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
+if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted)) {
     Write-Host '::error::Z LAG Dock behaviour check failed'
 }
 Save-Screen 'stopped'

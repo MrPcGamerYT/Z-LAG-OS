@@ -139,16 +139,18 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
+**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs), [tray](src/Executables/zlag_tray.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
 
 | Option | Default | What you get |
 | :--- | :--- | :--- |
-| Z LAG Dock | ticked | Floating neon dock with the Z start button, pinned and running apps, clock. Replaces the Windows taskbar and hides in full-screen games. |
-| Glass File Explorer | unticked | See-through File Explorer windows, violet title bar on Windows 11. The whole window is translucent, not blurred. |
+| Z LAG Dock | ticked | Floating neon dock instead of the taskbar: Z start button, pinned and running apps, app tray icons, network/volume/battery, clock. |
+| Neon File Explorer | ticked | Neon folder icons, see-through windows, violet title bar. The window is translucent, not blurred. |
 
-- **Tray icons** (volume, Wi-Fi, background apps): click the arrow on the dock to show the Windows taskbar; it hides again when you move away.
-- Right-click an app on the dock to pin, unpin or close it. The dock is on the main monitor only.
-- Remove it with **Remove Z LAG Dock** in the Start menu.
+- It behaves like a built-in feature: starts at every sign-in, restarts itself if it crashes, and is listed in Settings > Apps.
+- It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
+- The arrow shows the normal Windows taskbar until you move away. Unread badges and jump lists are only there.
+- Right-click an app to pin, unpin or close it. The dock is on the main monitor only.
+- Remove it from Settings > Apps, or with **Remove Z LAG Dock** in the Start menu.
 
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 

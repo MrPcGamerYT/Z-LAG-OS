@@ -5,8 +5,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $env:TEMP ('zlagdock-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
 $exe = Join-Path $dir 'ZLagDock.exe'
-Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $root 'src/Executables/zlag_dock.cs') -Raw) `
-    -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly $exe -OutputType WindowsApplication
+& (Join-Path $root 'src/Executables/build_dock.ps1') -Output $exe
 $dock = Start-Process -FilePath $exe -ArgumentList '--dock', '--glass' -PassThru
 Start-Sleep -Seconds 2
 if ($dock.HasExited) {

@@ -46,6 +46,13 @@ Set-ThemeValue "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIc
 # Shown by Windows 10 in System information; Windows 11 Settings does not show it.
 Set-ThemeValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation' 'Logo' (Join-Path $media 'logo.bmp') 'String'
 
+# Neon folder icons are part of the File Explorer look.
+$shellIcons = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+foreach ($index in '3', '4') {   # closed and open folder
+    if ($fxExplorer) { Set-ThemeValue $shellIcons $index (Join-Path $media 'folder.ico') 'String' }
+    else { Remove-ItemProperty -LiteralPath $shellIcons -Name $index -Force -ErrorAction SilentlyContinue }
+}
+
 # ---------------- 3. One-click theme in Settings > Personalization > Themes ----
 $cursors = '%SystemRoot%\Cursors\ElegantDark'
 $theme = @"
@@ -91,10 +98,14 @@ Set-Content -LiteralPath (Join-Path $env:SystemRoot 'Resources\Themes\ZLAG-Neon.
 # ---------------- 4. Z LAG Dock (our own tool) ----------------
 $toolDir = Join-Path $env:ProgramFiles 'Z LAG\Dock'
 $tool = Join-Path $toolDir 'ZLagDock.exe'
-$toolLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Dock.lnk'
-$undoLink = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Remove Z LAG Dock.lnk'
+$startMenu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+$toolLink = Join-Path $startMenu 'Z LAG Dock.lnk'
+$undoLink = Join-Path $startMenu 'Remove Z LAG Dock.lnk'
+$taskName = 'Z-LAG Dock'
+$appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock'
 
 # Start clean, so unticking an effect on a reinstall removes it.
+Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath $tool) {
     Start-Process -FilePath $tool -ArgumentList '--stop' -Wait
     Start-Sleep -Seconds 2
@@ -103,6 +114,7 @@ if (Test-Path -LiteralPath $tool) {
 }
 Remove-Item -LiteralPath $toolLink, $undoLink -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $toolDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $appKey -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath $ZLagKey -Name 'FxInstalled' -ErrorAction SilentlyContinue
 
 $toolArguments = @()
@@ -112,9 +124,7 @@ if ($fxExplorer) { $toolArguments += '--glass' }
 if ($toolArguments) {
     try {
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'zlag_dock.cs') -Raw) `
-            -ReferencedAssemblies System.Windows.Forms, System.Drawing `
-            -OutputAssembly $tool -OutputType WindowsApplication -ErrorAction Stop
+        & (Join-Path $PSScriptRoot 'build_dock.ps1') -Output $tool
         Copy-Item -LiteralPath (Join-Path $assets 'zlogo.png') -Destination $toolDir -Force
 
         $shell = New-Object -ComObject WScript.Shell
@@ -123,21 +133,44 @@ if ($toolArguments) {
         $link.Arguments = $toolArguments -join ' '
         $link.Save()
 
+        # Part of Windows from the user's point of view: it starts at every
+        # sign-in for every user, without elevation and with no time limit.
+        $action = New-ScheduledTaskAction -Execute $tool -Argument ($toolArguments -join ' ')
+        $trigger = New-ScheduledTaskTrigger -AtLogOn
+        $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
+            -Settings $settings -Force -ErrorAction Stop | Out-Null
+
         $undo = Join-Path $toolDir 'Remove Z LAG Dock.cmd'
         Set-Content -LiteralPath $undo -Encoding Ascii -Value @(
             '@echo off',
             'net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath ''%~f0''" & exit /b)',
+            ('schtasks /delete /tn "' + $taskName + '" /f >nul 2>&1'),
             '"%~dp0ZLagDock.exe" --stop',
             'timeout /t 2 /nobreak >nul',
             'taskkill /f /im ZLagDock.exe >nul 2>&1',
             '"%~dp0ZLagDock.exe" --restore',
-            ('del /f /q "' + $toolLink + '" >nul 2>&1'),
+            ('del /f /q "' + $toolLink + '" "' + $undoLink + '" >nul 2>&1'),
+            'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock" /f >nul 2>&1',
             'echo Z LAG Dock removed. The Windows taskbar is back.',
             'pause')
         $shortcut = $shell.CreateShortcut($undoLink)
         $shortcut.TargetPath = $undo
         $shortcut.Save()
+
+        # Listed in Settings > Apps like any other app.
+        Set-ThemeValue $appKey 'DisplayName' 'Z LAG Dock' 'String'
+        Set-ThemeValue $appKey 'DisplayVersion' '6.0' 'String'
+        Set-ThemeValue $appKey 'Publisher' 'Z LAG' 'String'
+        Set-ThemeValue $appKey 'DisplayIcon' $tool 'String'
+        Set-ThemeValue $appKey 'UninstallString' ('"' + $undo + '"') 'String'
+        Set-ThemeValue $appKey 'NoModify' 1
+        Set-ThemeValue $appKey 'NoRepair' 1
         Set-ThemeValue $ZLagKey 'FxInstalled' 1
+
+        Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue   # no sign-out needed
     } catch {
         Write-Output ('[Z-LAG] Z LAG Dock was not installed: ' + $_.Exception.Message)
     }

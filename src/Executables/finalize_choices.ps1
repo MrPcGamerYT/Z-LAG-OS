@@ -140,11 +140,11 @@ if (Test-ZLagChoice 'DesktopPc') {
 }
 if (Test-Path "$env:SystemRoot\Resources\Themes\ZLAG-Neon.theme") { $report.Add('[PASS] Z LAG Neon theme installed') }
 else { $report.Add('[CHECK] Z LAG Neon theme was not installed') }
-foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Glass File Explorer'))) {
+foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Neon File Explorer'))) {
     if (Test-ZLagChoice $effect[0]) {
         $state = 'CHECK'
         if (Test-ZLagChoice 'FxInstalled') { $state = 'PASS' }
-        $report.Add("[$state] $($effect[1]) (starts at next sign-in)")
+        $report.Add("[$state] $($effect[1]) (starts automatically)")
     }
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
