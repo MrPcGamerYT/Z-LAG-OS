@@ -7,9 +7,12 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $exe = Join-Path $dir 'ZLagDock.exe'
 Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $root 'src/Executables/zlag_dock.cs') -Raw) `
     -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly $exe -OutputType WindowsApplication
-$dock = Start-Process -FilePath $exe -ArgumentList '--glass' -PassThru
+$dock = Start-Process -FilePath $exe -ArgumentList '--dock', '--glass' -PassThru
 Start-Sleep -Seconds 2
-if ($dock.HasExited) { throw 'Z LAG Dock exited early' }
+if ($dock.HasExited) {
+    Get-Content (Join-Path $env:TEMP 'zlagdock.log') -ErrorAction SilentlyContinue
+    throw 'Z LAG Dock exited early'
+}
 Start-Process -FilePath $exe -ArgumentList '--stop' -Wait
 if (-not $dock.WaitForExit(10000)) { $dock.Kill(); throw 'Z LAG Dock ignored --stop' }
 Write-Host 'PASS: Z LAG Dock compiles, runs and stops.'

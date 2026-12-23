@@ -642,6 +642,8 @@ namespace ZLag
                     stop.Reset();
                     Native.SetProcessDPIAware();
                     Application.EnableVisualStyles();
+                    // Must be set before the first window exists.
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                     Glass glass = options.Contains("--glass") ? new Glass() : null;
                     Dock dock = options.Contains("--dock") ? new Dock() : null;
                     System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -653,7 +655,6 @@ namespace ZLag
                         if (glass != null) { glass.Apply(); }
                     };
                     // Never leave the PC without a taskbar.
-                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                     Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Application.Exit(); };
                     try
                     {
