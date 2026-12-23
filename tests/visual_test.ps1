@@ -75,6 +75,15 @@ Start-Sleep -Seconds 8
 $running = (Get-Process explorer, ZLagDock -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
 Write-Host "::notice title=info2::dock link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
 Save-Screen 'desktop'
+$exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
+if (-not (Get-Process ZLagDock -ErrorAction SilentlyContinue)) {
+    $direct = Start-Process $exe -ArgumentList '--dock', '--glass' -PassThru
+    Start-Sleep -Seconds 5
+    Write-Host "::notice title=info6::direct start exited: $($direct.HasExited) code: $(if ($direct.HasExited) { $direct.ExitCode }) exe: $(Test-Path $exe) logo: $(Test-Path (Join-Path (Split-Path $exe) 'zlogo.png'))"
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime', 'Application Error' } -MaxEvents 1 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host ('::notice title=info7::' + ($_.Message -replace '\s+', ' ')) }
+    Save-Screen 'direct'
+}
 $log = Join-Path $env:TEMP 'zlagdock.log'
 if (Test-Path $log) { Write-Host ('::notice title=info5::' + ((Get-Content $log -Raw) -replace '\s+', ' ')) }
 

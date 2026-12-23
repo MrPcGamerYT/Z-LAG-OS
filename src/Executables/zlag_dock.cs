@@ -623,6 +623,13 @@ namespace ZLag
         [STAThread]
         private static void Main(string[] args)
         {
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Log((Exception)e.ExceptionObject); };
+            try { Run(args); }
+            catch (Exception e) { Log(e); }
+        }
+
+        private static void Run(string[] args)
+        {
             List<string> options = new List<string>(args);
             if (options.Contains("--restore")) { Taskbar.Show(); return; }
             using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\ZLagDockStop"))
