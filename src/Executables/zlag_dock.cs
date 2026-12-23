@@ -615,6 +615,11 @@ namespace ZLag
 
     internal static class Program
     {
+        private static void Log(Exception e)
+        {
+            File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zlagdock.log"), e.ToString());
+        }
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -642,13 +647,14 @@ namespace ZLag
                     };
                     // Never leave the PC without a taskbar.
                     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-                    Application.ThreadException += delegate { Application.Exit(); };
+                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Application.Exit(); };
                     try
                     {
                         if (dock != null) { dock.Open(); }
                         timer.Start();
                         Application.Run();
                     }
+                    catch (Exception e) { Log(e); }
                     finally
                     {
                         if (dock != null) { dock.Release(); }

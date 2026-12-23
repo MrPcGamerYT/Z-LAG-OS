@@ -75,6 +75,8 @@ Start-Sleep -Seconds 8
 $running = (Get-Process explorer, ZLagDock -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
 Write-Host "::notice title=info2::dock link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
 Save-Screen 'desktop'
+$log = Join-Path $env:TEMP 'zlagdock.log'
+if (Test-Path $log) { Write-Host ('::notice title=info5::' + ((Get-Content $log -Raw) -replace '\s+', ' ')) }
 
 (New-Object -ComObject Shell.Application).UndoMinimizeAll()
 Start-Process explorer.exe 'C:\Windows'
