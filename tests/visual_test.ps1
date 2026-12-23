@@ -101,4 +101,15 @@ Save-Screen 'probedesktop'
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 8
 Save-Screen 'probeexplorer'
+$ini = Get-ChildItem "$env:ProgramFiles\Z LAG\Effects\ExplorerBlurMica" -Recurse -Filter 'config.ini' | Select-Object -First 1
+if ($build -ge 22000 -and $ini) {
+    foreach ($effect in 0, 2, 3) {
+        (Get-Content $ini.FullName) -replace '^effect=\d', "effect=$effect" | Set-Content $ini.FullName -Encoding Ascii
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+        Start-Desktop
+        Start-Process explorer.exe 'C:\Windows'
+        Start-Sleep -Seconds 8
+        Save-Screen "effect$effect"
+    }
+}
 exit 0
