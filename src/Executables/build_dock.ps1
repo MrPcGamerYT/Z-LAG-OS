@@ -2,7 +2,7 @@
 param([Parameter(Mandatory = $true)][string]$Output)
 $ErrorActionPreference = 'Stop'
 $options = New-Object System.CodeDom.Compiler.CompilerParameters
-foreach ($reference in 'System.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll') {
+foreach ($reference in 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll') {
     [void]$options.ReferencedAssemblies.Add($reference)
 }
 $options.GenerateExecutable = $true
