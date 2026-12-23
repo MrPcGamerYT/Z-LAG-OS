@@ -444,8 +444,19 @@ namespace ZLag
 
         public void Release()
         {
-            if (reserved) { Native.AppBarData data = BarData(); Native.SHAppBarMessage(1, ref data); reserved = false; }
-            Taskbar.Show();
+            Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
+            if (reserved && IsHandleCreated && !IsDisposed)
+            {
+                Native.AppBarData data = BarData();
+                Native.SHAppBarMessage(1, ref data);
+                reserved = false;
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            Release();   // sign-out, shutdown, Alt+F4
+            base.OnFormClosing(e);
         }
 
         // ---- timer -------------------------------------------------------------
@@ -567,7 +578,7 @@ namespace ZLag
                 menu.Items.Add("Task Manager", null, delegate { Start("taskmgr.exe"); });
                 menu.Items.Add("Settings", null, delegate { Start("ms-settings:"); });
                 menu.Items.Add("File Explorer", null, delegate { Start("explorer.exe"); });
-                menu.Items.Add("Close Z LAG Dock", null, delegate { Application.Exit(); });
+                menu.Items.Add("Close Z LAG Dock", null, delegate { Application.ExitThread(); });
             }
             else if (slot <= apps.Count)
             {
@@ -650,12 +661,12 @@ namespace ZLag
                     timer.Interval = 500;
                     timer.Tick += delegate
                     {
-                        if (stop.WaitOne(0)) { Application.Exit(); return; }
+                        if (stop.WaitOne(0)) { Application.ExitThread(); return; }
                         if (dock != null) { dock.Tick(); }
                         if (glass != null) { glass.Apply(); }
                     };
                     // Never leave the PC without a taskbar.
-                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Application.Exit(); };
+                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Application.ExitThread(); };
                     try
                     {
                         if (dock != null) { dock.Open(); }

@@ -111,35 +111,80 @@ Save-Screen 'probedesktop'
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 8
 Save-Screen 'probeexplorer'
-# Click the Z button: the Start menu must open with the taskbar hidden.
-Add-Type -Namespace ZLag -Name Mouse -MemberDefinition @"
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
-[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
+# Drive the dock with the mouse: Z button, tray arrow, maximized and full screen.
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class ZT {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; }
+    delegate bool P(IntPtr w, IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out int pid);
+    [DllImport("user32.dll", EntryPoint="GetWindowLongW")] static extern int Style(IntPtr w, int i);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(int f, int x, int y, int d, int e);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+    public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(600); mouse_event(2,0,0,0,0); mouse_event(4,0,0,0,0); }
+    public static IntPtr Dock(int pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr w, IntPtr l) { int id; GetWindowThreadProcessId(w, out id);
+            if (id == pid && (Style(w, -20) & 0x80000) != 0) { found = w; return false; } return true; }, IntPtr.Zero);
+        return found;
+    }
+}
 "@
 [ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 3
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-$bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-$shot = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
-[Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
-# The Z button is the first bright-blue pixel column inside the dock row.
-$row = $bounds.Height - 40
-$left = 0..($bounds.Width - 1) | Where-Object { $c = $shot.GetPixel($_, $row); $c.B -gt 200 -and $c.R -lt 120 } | Select-Object -First 1
-Write-Host "::notice title=info3::dock edge at x=$left"
-[ZLag.Mouse]::SetCursorPos($left + 34, $row) | Out-Null
-Start-Sleep -Seconds 1
-Save-Screen 'hover'
-[ZLag.Mouse]::mouse_event(2, 0, 0, 0, 0); [ZLag.Mouse]::mouse_event(4, 0, 0, 0, 0)
+$dock = [ZT]::Dock((Get-Process ZLagDock).Id)
+$r = New-Object ZT+R
+[ZT]::GetWindowRect($dock, [ref]$r) | Out-Null
+$tray = [ZT]::FindWindow('Shell_TrayWnd', $null)
+$hiddenBefore = -not [ZT]::IsWindowVisible($tray)
+$y = $r.T + 43
+[ZT]::Click($r.L + 42, $y)
 Start-Sleep -Seconds 4
 Save-Screen 'startmenu'
-$tray = [ZLag.Mouse]::FindWindow('Shell_TrayWnd', $null)
-$hiddenBefore = -not [ZLag.Mouse]::IsWindowVisible($tray)
+[ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+Start-Sleep -Seconds 2
+[ZT]::Click($r.Ri - 124, $y)
+Start-Sleep -Seconds 3
+$traySeen = [ZT]::IsWindowVisible($tray)
+Save-Screen 'tray'
+[ZT]::SetCursorPos(500, 100) | Out-Null
+Start-Sleep -Seconds 12
+$trayGone = -not [ZT]::IsWindowVisible($tray)
+
+$notepad = Start-Process notepad.exe -PassThru
+Start-Sleep -Seconds 3
+[ZT]::ShowWindow($notepad.MainWindowHandle, 3) | Out-Null
+Start-Sleep -Seconds 3
+Save-Screen 'maximized'
+
+Add-Type -AssemblyName System.Windows.Forms
+$game = New-Object Windows.Forms.Form
+$game.FormBorderStyle = 'None'; $game.BackColor = 'Black'; $game.StartPosition = 'Manual'
+$game.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$game.Show(); $game.Activate()
+# A click makes it the foreground window, like a real game.
+[ZT]::Click(500, 300)
+foreach ($i in 1..20) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+$hiddenInGame = -not [ZT]::IsWindowVisible($dock)
+$game.Close()
+Start-Sleep -Seconds 2
+$backAfterGame = [ZT]::IsWindowVisible($dock)
+
 $exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
 Start-Process $exe -ArgumentList '--stop' -Wait
 Start-Sleep -Seconds 4
-Write-Host "::notice title=info4::taskbar hidden while dock ran: $hiddenBefore; visible after stop: $([ZLag.Mouse]::IsWindowVisible($tray)); dock still running: $([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
+$restored = [ZT]::IsWindowVisible($tray)
+Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
+if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored)) {
+    Write-Host '::error::Z LAG Dock behaviour check failed'
+}
+Save-Screen 'stopped'
 
 exit 0
