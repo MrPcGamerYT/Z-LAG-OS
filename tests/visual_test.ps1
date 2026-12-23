@@ -244,6 +244,17 @@ Start-Sleep -Seconds 3
 Save-Screen 'popup'
 $popped = [bool](Select-String -Path $notifyFile -Pattern 'Second message' -Quiet)
 Start-Sleep -Seconds 10
+# With Do not disturb on, nothing may pop up; then override it to see the popup.
+if (-not $popped) {
+    $focus = Select-String -Path $notifyFile -Pattern 'focus=[12]' -Quiet
+    Set-Content $notifyFile 'ignore-quiet'
+    Send-Toast 'Second message'
+    Start-Sleep -Seconds 3
+    Save-Screen 'popup'
+    $popped = $focus -and [bool](Select-String -Path $notifyFile -Pattern 'Second message' -Quiet)
+    Write-Host "::notice title=info12::quiet because of Do not disturb: $focus, popup with override: $popped"
+    Start-Sleep -Seconds 10
+}
 $spot = Get-Spot 'clock'
 [ZT]::Click($spot[0], $spot[1])
 Start-Sleep -Seconds 3

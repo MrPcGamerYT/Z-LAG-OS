@@ -213,7 +213,8 @@ namespace ZLag
             get
             {
                 int state = State;
-                return state == 2 || state == 3 || state == 4 || state == 6 || FocusProfile != 0;
+                // Not 6: that is only the first hour of a new account.
+                return state == 2 || state == 3 || state == 4 || FocusProfile != 0;
             }
         }
 
@@ -656,7 +657,9 @@ namespace ZLag
             {
                 File.AppendAllText(testFile, "state|" + Look.State + "|focus=" + Look.FocusProfile + "|fresh=" + fresh.Count + "\r\n");
             }
-            if (panel != null || Look.Quiet) { return; }
+            // The test may ask to see popups on a runner that has Do not disturb on.
+            bool forced = File.Exists(testFile) && File.ReadAllText(testFile).StartsWith("ignore-quiet");
+            if (panel != null || (Look.Quiet && !forced)) { return; }
             fresh.Reverse();
             foreach (Toast toast in fresh)
             {
