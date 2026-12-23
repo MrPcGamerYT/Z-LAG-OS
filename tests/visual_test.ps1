@@ -250,7 +250,7 @@ if (-not $popped) {
     Set-Content $notifyFile 'ignore-quiet'
     Send-Toast 'Second message'
     Start-Sleep -Seconds 3
-    Save-Screen 'popup'
+    Save-Screen 'popupdnd'
     $popped = $focus -and [bool](Select-String -Path $notifyFile -Pattern 'Second message' -Quiet)
     Write-Host "::notice title=info12::quiet because of Do not disturb: $focus, popup with override: $popped"
     Start-Sleep -Seconds 10
