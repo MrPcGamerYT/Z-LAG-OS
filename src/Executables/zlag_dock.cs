@@ -87,8 +87,9 @@ namespace ZLag
 
     internal static class Taskbar
     {
-        // Explorer's taskbar, never the dock's own tray window of the same name.
-        public static IntPtr Own = IntPtr.Zero;
+        // Explorer's taskbar, never a dock's tray window of the same name: only the
+        // real one has a notification area inside it. This also holds for a
+        // separate --stop or --restore process.
         public static IntPtr Window
         {
             get
@@ -96,7 +97,7 @@ namespace ZLag
                 IntPtr w = IntPtr.Zero;
                 while ((w = Native.FindWindowEx(IntPtr.Zero, w, "Shell_TrayWnd", null)) != IntPtr.Zero)
                 {
-                    if (w != Own) { return w; }
+                    if (Native.FindWindowEx(w, IntPtr.Zero, "TrayNotifyWnd", null) != IntPtr.Zero) { return w; }
                 }
                 return IntPtr.Zero;
             }

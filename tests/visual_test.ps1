@@ -144,10 +144,18 @@ public static class ZT {
     public static IntPtr ExplorerTray() {
         IntPtr w = IntPtr.Zero;
         while ((w = FindWindowEx(IntPtr.Zero, w, "Shell_TrayWnd", null)) != IntPtr.Zero) {
-            int id; GetWindowThreadProcessId(w, out id);
-            if (System.Diagnostics.Process.GetProcessById(id).ProcessName == "explorer") return w;
+            if (FindWindowEx(w, IntPtr.Zero, "TrayNotifyWnd", null) != IntPtr.Zero) return w;
         }
         return IntPtr.Zero;
+    }
+    public static string Trays() {
+        string all = ""; IntPtr w = IntPtr.Zero;
+        while ((w = FindWindowEx(IntPtr.Zero, w, "Shell_TrayWnd", null)) != IntPtr.Zero) {
+            int id; GetWindowThreadProcessId(w, out id);
+            all += w + ":" + System.Diagnostics.Process.GetProcessById(id).ProcessName + ":visible=" + IsWindowVisible(w)
+                + ":real=" + (FindWindowEx(w, IntPtr.Zero, "TrayNotifyWnd", null) != IntPtr.Zero) + " ";
+        }
+        return all;
     }
     public static IntPtr Dock(int pid) {
         IntPtr found = IntPtr.Zero;
@@ -172,6 +180,8 @@ function Get-Spot {
 # Explorer's taskbar, not the dock's tray window of the same name.
 $tray = [ZT]::ExplorerTray()
 $hiddenBefore = -not [ZT]::IsWindowVisible($tray)
+for ($i = 0; $i -lt 30 -and -not (Get-Spot 'tray' 'ZLagTestApp'); $i++) { Start-Sleep -Seconds 1 }
+Write-Host "::notice title=info9::waited ${i}s, test app alive: $(-not $trayProcess.HasExited), trays: $([ZT]::Trays()), layout: $((Get-Content $layout) -join '; ')"
 $spot = Get-Spot 'tray' 'ZLagTestApp'
 $trayInDock = [bool]$spot
 if ($spot) { [ZT]::Click($spot[0], $spot[1]); Start-Sleep -Seconds 2 }

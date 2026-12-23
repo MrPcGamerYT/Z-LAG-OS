@@ -57,7 +57,6 @@ namespace ZLag
             RegisterClass(ref c);
             window = CreateWindowEx(0x80 | 0x8, c.Name, "", unchecked((int)0x80000000), 0, 0, 0, 0,
                                     IntPtr.Zero, IntPtr.Zero, c.Instance, IntPtr.Zero);
-            Taskbar.Own = window;   // before anything can send it a message
             Raise();
             Announce();
         }
@@ -186,7 +185,6 @@ namespace ZLag
             if (window == IntPtr.Zero) { return; }
             DestroyWindow(window);
             window = IntPtr.Zero;
-            Taskbar.Own = IntPtr.Zero;
             Announce();   // apps go back to Explorer's tray directly
         }
     }
