@@ -545,7 +545,7 @@ namespace ZLag
         private Panel_ panel;
         private DateTime panelClosed = DateTime.MinValue;
         private long stamp, newest = -1, seen;   // newest: latest arrival time read
-        private int beats;
+        private int beats, unreadable;
 
         public int Changes;
         public int Unread { get { return History().FindAll(delegate(Toast t) { return t.Arrived > seen; }).Count; } }
@@ -640,9 +640,16 @@ namespace ZLag
         {
             // Apps seen before this read were already ours, so Windows showed no banner.
             Dictionary<string, string> before = ours;
-            if (Restyle) { ours = Banners.TakeOver(NotificationStore.Apps()); }
             List<Toast> read = NotificationStore.Read();
-            if (read == null) { return; }
+            if (read == null)
+            {
+                // A Windows update could change the record. Never leave the user
+                // without popups: hand them back to Windows.
+                if (++unreadable == 5) { Banners.Restore(); ours = new Dictionary<string, string>(); }
+                return;
+            }
+            unreadable = 0;
+            if (Restyle) { ours = Banners.TakeOver(NotificationStore.Apps()); }
             long top = newest;
             List<Toast> fresh = new List<Toast>();
             foreach (Toast toast in read)
