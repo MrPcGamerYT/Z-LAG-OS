@@ -139,20 +139,16 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Dock taskbar and effects**, for Windows 10 and 11 (64-bit). Windows 11 always gets centred taskbar icons.
+**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
 
-| Effect | Default | Windows 10 | Windows 11 |
-| :--- | :--- | :--- | :--- |
-| Transparent taskbar dock | ticked | [TaskbarX](https://github.com/ChrisAnd1998/TaskbarX) 1.7.8.0: transparent, centred icons | [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) 2026.4: transparent |
-| Blurred File Explorer | unticked | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0: violet tint (see-through blur did not appear in CI testing) |
+| Option | Default | What you get |
+| :--- | :--- | :--- |
+| Z LAG Dock | ticked | Floating neon dock with the Z start button, pinned and running apps, clock. Replaces the Windows taskbar and hides in full-screen games. |
+| Glass File Explorer | unticked | See-through File Explorer windows, violet title bar on Windows 11. The whole window is translucent, not blurred. |
 
-The third-party programs are packed into the playbook at build time, from fixed releases checked by SHA-256. On Windows 11 the taskbar effect also downloads Microsoft's Visual C++ runtime. Remove the effects with **Remove Z LAG effects** in the Start menu. Things to know:
-
-- TaskbarX is no longer maintained (archived by its author).
-- They hook into Windows Explorer and can stop working, or make Explorer crash, after a Windows update. Holding Esc while Explorer starts disables the blur DLL so you can remove it.
-- Antivirus or anti-cheat software may object to them.
-- They turn Windows transparency on, which uses a little GPU on the desktop.
-- ExplorerBlurMica's author no longer publishes its full source code (since 2.0).
+- **Tray icons** (volume, Wi-Fi, background apps): click the arrow on the dock to show the Windows taskbar; it hides again when you move away.
+- Right-click an app on the dock to pin, unpin or close it. The dock is on the main monitor only.
+- Remove it with **Remove Z LAG Dock** in the Start menu.
 
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 

@@ -41,7 +41,6 @@ function Start-Desktop {
 $build = [Environment]::OSVersion.Version.Build
 Write-Host "::notice title=info::build $build, explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
 
-& python (Join-Path $root '.github/scripts/fetch_effects.py') | Out-Null
 New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force | Out-Null
 foreach ($marker in 'FxTaskbar', 'FxExplorer') { Set-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' $marker 1 -Type DWord }
 $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -65,7 +64,7 @@ Start-Desktop
 # Runner-only paging file dialog.
 Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 
-$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Taskbar.lnk'
+$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Dock.lnk'
 $linked = Test-Path $link
 if ($linked) { Start-Process $link }
 Start-Process explorer.exe 'C:\Windows'
@@ -73,8 +72,8 @@ Start-Process notepad.exe
 Start-Sleep -Seconds 4
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 8
-$running = (Get-Process explorer, TaskbarX, TranslucentTB -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
-Write-Host "::notice title=info2::taskbar link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
+$running = (Get-Process explorer, ZLagDock -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
+Write-Host "::notice title=info2::dock link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
 Save-Screen 'desktop'
 
 (New-Object -ComObject Shell.Application).UndoMinimizeAll()
@@ -101,4 +100,35 @@ Save-Screen 'probedesktop'
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 8
 Save-Screen 'probeexplorer'
+# Click the Z button: the Start menu must open with the taskbar hidden.
+Add-Type -Namespace ZLag -Name Mouse -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
+"@
+[ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Start-Sleep -Seconds 3
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$shot = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+[Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
+# The Z button is the first bright-blue pixel column inside the dock row.
+$row = $bounds.Height - 40
+$left = 0..($bounds.Width - 1) | Where-Object { $c = $shot.GetPixel($_, $row); $c.B -gt 200 -and $c.R -lt 120 } | Select-Object -First 1
+Write-Host "::notice title=info3::dock edge at x=$left"
+[ZLag.Mouse]::SetCursorPos($left + 34, $row) | Out-Null
+Start-Sleep -Seconds 1
+Save-Screen 'hover'
+[ZLag.Mouse]::mouse_event(2, 0, 0, 0, 0); [ZLag.Mouse]::mouse_event(4, 0, 0, 0, 0)
+Start-Sleep -Seconds 4
+Save-Screen 'startmenu'
+$tray = [ZLag.Mouse]::FindWindow('Shell_TrayWnd', $null)
+$hiddenBefore = -not [ZLag.Mouse]::IsWindowVisible($tray)
+$exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
+Start-Process $exe -ArgumentList '--stop' -Wait
+Start-Sleep -Seconds 4
+Write-Host "::notice title=info4::taskbar hidden while dock ran: $hiddenBefore; visible after stop: $([ZLag.Mouse]::IsWindowVisible($tray)); dock still running: $([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
+
 exit 0

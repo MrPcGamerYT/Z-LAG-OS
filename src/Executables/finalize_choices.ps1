@@ -140,15 +140,12 @@ if (Test-ZLagChoice 'DesktopPc') {
 }
 if (Test-Path "$env:SystemRoot\Resources\Themes\ZLAG-Neon.theme") { $report.Add('[PASS] Z LAG Neon theme installed') }
 else { $report.Add('[CHECK] Z LAG Neon theme was not installed') }
-if (Test-ZLagChoice 'FxExplorer') {
-    $state = 'CHECK'
-    if (Get-ChildItem "$env:ProgramFiles\Z LAG\Effects\ExplorerBlurMica" -Recurse -Filter 'ExplorerBlurMica.dll' -ErrorAction SilentlyContinue) { $state = 'PASS' }
-    $report.Add("[$state] Optional effect: blurred File Explorer")
-}
-if (Test-ZLagChoice 'FxTaskbar') {
-    $state = 'CHECK'
-    if (Test-ZLagChoice 'FxTaskbarInstalled') { $state = 'PASS' }
-    $report.Add("[$state] Optional effect: translucent taskbar (look after restart)")
+foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Glass File Explorer'))) {
+    if (Test-ZLagChoice $effect[0]) {
+        $state = 'CHECK'
+        if (Test-ZLagChoice 'FxInstalled') { $state = 'PASS' }
+        $report.Add("[$state] $($effect[1]) (starts at next sign-in)")
+    }
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }

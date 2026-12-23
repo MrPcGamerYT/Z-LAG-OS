@@ -6,6 +6,7 @@ on:
       - .github/workflows/visual-test.yml
       - tests/visual_test.ps1
       - src/Executables/zlag_theme.ps1
+      - src/Executables/zlag_dock.cs
 permissions:
   contents: read
   checks: write
