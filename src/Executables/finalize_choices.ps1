@@ -138,6 +138,20 @@ if (Test-ZLagChoice 'DesktopPc') {
 } else {
     $report.Add('[PASS] PC type: Laptop, maximum performance plugged in and on battery')
 }
+if (Test-Path "$env:SystemRoot\Resources\Themes\ZLAG-Neon.theme") { $report.Add('[PASS] Z LAG Neon theme installed') }
+else { $report.Add('[CHECK] Z LAG Neon theme was not installed') }
+if (Test-ZLagChoice 'FxExplorer') {
+    $state = 'CHECK'
+    if (Get-ChildItem "$env:ProgramFiles\Z LAG\Effects\ExplorerBlurMica" -Recurse -Filter 'ExplorerBlurMica.dll' -ErrorAction SilentlyContinue) { $state = 'PASS' }
+    $report.Add("[$state] Optional effect: blurred File Explorer")
+}
+if (Test-ZLagChoice 'FxTaskbar') {
+    $state = 'CHECK'
+    if (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Microsoft\Windows\Start Menu\Programs\Remove Z LAG effects.lnk')) {
+        $state = 'see taskbar after restart; Windows 11 only'
+    }
+    $report.Add("[$state] Optional effect: translucent taskbar")
+}
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }
 

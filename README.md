@@ -137,6 +137,15 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Edge and WebView2 are always removed.** If you choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
 
+**Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
+
+**Optional effects** (unticked): a translucent taskbar ([TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), Windows 11) and a blurred File Explorer ([ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica)). Both are downloaded during setup from fixed releases and checked by SHA-256. Remove them with **Remove Z LAG effects** in the Start menu. Things to know:
+
+- They hook into Windows Explorer and can stop working, or make Explorer crash, after a Windows update. Holding Esc while Explorer starts disables the blur DLL so you can remove it.
+- Antivirus or anti-cheat software may object to them.
+- They turn Windows transparency on, which uses a little GPU on the desktop.
+- ExplorerBlurMica's author no longer publishes its full source code (since 2.0).
+
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 
 | | Desktop | Laptop |
