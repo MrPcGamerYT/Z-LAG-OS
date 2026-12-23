@@ -20,12 +20,16 @@ function Save-Screen {
     $path = Join-Path $out "$Name.jpg"
     $bitmap.Save($path, $codec, $quality)
     $graphics.Dispose(); $bitmap.Dispose()
-    # Annotations are readable through the API, so the image travels in pieces.
+    # Check-run output is readable through the API, so the image travels in pieces.
     $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
-    $size = 30000
+    $size = 60000
+    $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
     for ($i = 0; $i * $size -lt $text.Length; $i++) {
         $piece = $text.Substring($i * $size, [Math]::Min($size, $text.Length - $i * $size))
-        Write-Host ("::notice title=$Name-{0:d2}::$piece" -f $i)
+        $body = @{ name = "shot|$env:RUNNER_LABEL|$Name|$i"; head_sha = $env:GITHUB_SHA; status = 'completed'
+                   conclusion = 'neutral'; output = @{ title = $Name; summary = 'screenshot piece'; text = $piece } }
+        Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+            -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/check-runs" -Body ($body | ConvertTo-Json -Depth 4) | Out-Null
     }
 }
 
