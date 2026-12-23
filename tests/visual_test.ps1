@@ -51,9 +51,11 @@ Set-ItemProperty $personalize SystemUsesLightTheme 0 -Type DWord
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' TaskbarAl 1 -Type DWord
 
 Start-Desktop
-Save-Screen 'before'
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'set_wallpaper.ps1') | Out-Null
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'apply_user_settings.ps1') | Out-Null
+# The theme runs after the user settings, exactly as in the playbook.
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
@@ -61,6 +63,8 @@ $wallpaper = "$env:SystemRoot\Web\Wallpaper\Z-LAG_WALLPAPER\Z-LAG_Desktop.jpg"
 Add-Type -Namespace ZLag -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool SystemParametersInfo(int action, int param, string value, int flags);'
 [ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
 Start-Desktop
+# Runner-only paging file dialog.
+Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 
 $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Taskbar.lnk'
 $linked = Test-Path $link
@@ -78,4 +82,24 @@ Save-Screen 'desktop'
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 8
 Save-Screen 'explorer'
+# Probe: a bright striped wallpaper shows what is really see-through.
+Add-Type -AssemblyName System.Drawing
+$probe = Join-Path $env:TEMP 'probe.bmp'
+$bitmap = New-Object Drawing.Bitmap 1024, 768
+$graphics = [Drawing.Graphics]::FromImage($bitmap)
+$colors = 'Red', 'Yellow', 'Lime', 'Cyan', 'White', 'Magenta'
+for ($i = 0; $i -lt 16; $i++) {
+    $brush = New-Object Drawing.SolidBrush ([Drawing.Color]::FromName($colors[$i % $colors.Count]))
+    $graphics.FillRectangle($brush, $i * 64, 0, 64, 768)
+}
+$bitmap.Save($probe, [Drawing.Imaging.ImageFormat]::Bmp)
+Get-Process notepad, WindowsTerminal, cmd -ErrorAction SilentlyContinue | Stop-Process -Force
+(New-Object -ComObject Shell.Application).MinimizeAll()
+[ZLag.Native]::SystemParametersInfo(20, 0, $probe, 3) | Out-Null
+Start-Sleep -Seconds 6
+Save-Screen 'probedesktop'
+(New-Object -ComObject Shell.Application).UndoMinimizeAll()
+Start-Process explorer.exe 'C:\Windows'
+Start-Sleep -Seconds 8
+Save-Screen 'probeexplorer'
 exit 0
