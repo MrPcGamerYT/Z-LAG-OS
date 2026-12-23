@@ -14,8 +14,8 @@ actions:
   - !status: {status: 'Removing bloatware apps'}
   - !task: {path: 'Tasks\\04_appx.yml'}
 
-  # ===== OPTIONAL MICROSOFT STORE & SERVICES REMOVAL =====
-  - !status: {status: 'Removing Microsoft Store & Microsoft Services...', option: 'store-disable'}
+  # ===== OPTIONAL MICROSOFT STORE REMOVAL (Store only) =====
+  - !status: {status: 'Removing Microsoft Store...', option: 'store-disable'}
   - !task: {path: 'Tasks\\05_RemoveStoreServices.yml', option: 'store-disable'}
 
   # ===== Z-LAG TOOLBOX (official Store replacement + tweaks) =====
@@ -43,20 +43,20 @@ actions:
   - !status: {status: 'Blocking Microsoft telemetry hosts'}
   - !task: {path: 'Tasks\\12_telemetryHosts.yml'}
 
-  - !status: {status: 'Blocking Windows Update'}
-  - !task: {path: 'Tasks\\13_blockUpdates.yml'}
+  - !status: {status: 'Blocking Windows Update', option: 'updates-off'}
+  - !task: {path: 'Tasks\\13_blockUpdates.yml', option: 'updates-off'}
 
   - !status: {status: 'Removing Windows built-in features'}
   - !task: {path: 'Tasks\\14_removeFeatures.yml'}
 
-  - !status: {status: 'Disabling notifications'}
-  - !task: {path: 'Tasks\\15_notifications.yml'}
+  - !status: {status: 'Disabling notifications', option: 'notifications-off'}
+  - !task: {path: 'Tasks\\15_notifications.yml', option: 'notifications-off'}
 
-  - !status: {status: 'Changing computer name'}
-  - !task: {path: 'Tasks\\16_computerName.yml'}
+  - !status: {status: 'Changing computer name', option: 'rename-pc'}
+  - !task: {path: 'Tasks\\16_computerName.yml', option: 'rename-pc'}
 
-  - !status: {status: 'Blocking Microsoft account sign-in', option: 'store-disable'}
-  - !task: {path: 'Tasks\\17_removeMSAccount.yml', option: 'store-disable'}
+  - !status: {status: 'Removing OneDrive...', option: 'ms-remove'}
+  - !task: {path: 'Tasks\\17_removeOneDrive.yml', option: 'ms-remove'}
 
   - !status: {status: 'Setting Z LAG wallpaper'}
   - !task: {path: 'Tasks\\18_wallpaper.yml'}
@@ -64,8 +64,8 @@ actions:
   - !status: {status: 'Enabling dark theme'}
   - !task: {path: 'Tasks\\19_darkTheme.yml'}
 
-  - !status: {status: 'Removing Microsoft Edge and WebView2 (verified setup pass)'}
-  - !task: {path: 'Tasks\\20_edgeRemoval.yml'}
+  - !status: {status: 'Removing Microsoft Edge and WebView2 (verified setup pass)', option: 'edge-remove'}
+  - !task: {path: 'Tasks\\20_edgeRemoval.yml', option: 'edge-remove'}
 
   # FIX 1: Secure build check restriction enforced safely on BOTH lines
   - !status: {status: 'Windows 11 specific optimizations', builds: ['>=22000']}
@@ -141,7 +141,10 @@ actions:
 
   # ===== DEEP SYSTEM CLEAN: run ABSOLUTELY LAST so it can never delete any
   #      script before it has executed (extra protection). =====
-  - !status: {status: 'Deep system clean and complete OneDrive removal'}
+  - !status: {status: 'Deep system clean'}
   - !task: {path: 'Tasks\\38_deepClean.yml'}
+
+  - !status: {status: 'Checking your choices and writing the setup report'}
+  - !task: {path: 'Tasks\\39_finalizeChoices.yml'}
 
   - !status: {status: '✅ All optimizations applied. System will reboot automatically...'}

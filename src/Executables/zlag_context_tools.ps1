@@ -186,16 +186,16 @@ function Invoke-ZLagGameBoost {
         return
     }
 
-    # SecurityHealthSystray (Windows Security systray) is only killed when the
-    # user chose defender-disable - on a kept-Defender machine it must stay.
-    $bloat = @(
-        'OneDrive', 'msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate', 'Widgets',
-        'WidgetService', 'Copilot', 'YourPhone', 'PhoneExperienceHost', 'Teams',
-        'ms-teams', 'SkypeBackgroundHost', 'GameBarPresenceWriter', 'GameBar',
-        'GameBarFTServer', 'SearchHost', 'mobsync'
-    )
-    $defMarker = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'DefenderRemoved' -ErrorAction SilentlyContinue).DefenderRemoved
-    if ($defMarker -eq 1) { $bloat += 'SecurityHealthSystray' }
+    # Only close things the user chose to remove in the installer. Anything they
+    # kept (browser, OneDrive, Teams, Windows Security...) is left running.
+    $choices = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue
+    $bloat = @('GameBarPresenceWriter', 'SearchHost', 'mobsync')
+    if ($choices.RemoveMsServices -eq 1) {
+        $bloat += @('OneDrive', 'Widgets', 'WidgetService', 'Copilot', 'YourPhone', 'PhoneExperienceHost',
+                    'Teams', 'ms-teams', 'SkypeBackgroundHost')
+    }
+    if ($choices.RemoveEdge -eq 1) { $bloat += @('msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate') }
+    if ($choices.DefenderRemoved -eq 1) { $bloat += 'SecurityHealthSystray' }
     $killed = 0
     foreach ($name in $bloat) {
         $procs = Get-Process -Name $name -ErrorAction SilentlyContinue

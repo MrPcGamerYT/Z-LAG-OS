@@ -27,3 +27,6 @@ actions:
   # security alerts.
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableNotifications', type: REG_DWORD, data: '1'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableEnhancedNotifications', type: REG_DWORD, data: '1'}
+  # Remove the Windows Security app so no Start menu entry is left behind.
+  - !appx: {operation: remove, name: '*Microsoft.SecHealthUI*', type: family}
+  - !appx: {operation: remove, name: '*Microsoft.Windows.SecHealthUI*', type: family}

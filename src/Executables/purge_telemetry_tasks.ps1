@@ -8,11 +8,15 @@ $taskPaths = @(
     "\Microsoft\Windows\Windows Error Reporting"
     "\Microsoft\Windows\Location"
     "\Microsoft\Windows\Speech"
-    "\Microsoft\Windows\WiFi"
-    "\Microsoft\Windows\WindowsUpdate"
     "\Microsoft\Windows\CloudExperienceHost"
     "\Microsoft\Windows\DeviceInfo"
 )
+# Wi-Fi and Windows Update tasks are only disabled with their own options.
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+if (Test-ZLagChoice 'DisableWifi') { $taskPaths += "\Microsoft\Windows\WiFi" }
+if (Test-ZLagChoice 'DisableUpdates') {
+    $taskPaths += @("\Microsoft\Windows\WindowsUpdate", "\Microsoft\Windows\UpdateOrchestrator", "\Microsoft\Windows\WaaSMedic")
+}
 foreach ($path in $taskPaths) {
     Get-ScheduledTask -TaskPath "$path\*" -ErrorAction SilentlyContinue | Disable-ScheduledTask -ErrorAction SilentlyContinue
 }

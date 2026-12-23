@@ -15,6 +15,7 @@ jobs:
           ./tests/test_hosts_file.ps1
           ./tests/test_windows_compatibility.ps1
           ./tests/test_kernel_profile.ps1
+          ./tests/test_choices.ps1
   structure:
     runs-on: ubuntu-latest
     steps:

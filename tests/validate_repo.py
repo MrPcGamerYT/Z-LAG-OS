@@ -77,8 +77,8 @@ def validate_tasks() -> int:
     main = (SRC / "Configuration" / "main.yml").read_text(encoding="utf-8-sig")
     refs = re.findall(r"!task:\s*\{path:\s*'Tasks\\\\([^']+)'", main)
     files = {path.name for path in TASKS.glob("*.yml")}
-    if len(refs) != 38:
-        fail(f"expected 38 active task references, found {len(refs)}")
+    if len(refs) != 39:
+        fail(f"expected 39 active task references, found {len(refs)}")
     if not refs or refs[0] != "01_resetZlagCore.yml":
         fail("the previous-runtime reset must be the first task")
     if set(refs) != files:
@@ -415,10 +415,6 @@ def validate_performance_regressions() -> None:
     if "set_pagefile.ps1" not in adv:
         fail("23_advancedPerf.yml: set_pagefile.ps1 is not wired in (orphaned)")
 
-    # 10. The Win11 Xbox gaming-services stack stays out of the idle footprint.
-    win11floor = (EXECUTABLES / "win11_process_floor.ps1").read_text(encoding="utf-8-sig")
-    if "GameXc" not in win11floor:
-        fail("win11_process_floor.ps1: GameXc (Gaming Services) no longer disabled")
 
 
 def validate_appx_safety() -> None:
@@ -536,10 +532,11 @@ def validate_defender_option_gating() -> None:
 
     watchdog = (EXECUTABLES / "enforce_service_floor.ps1").read_text(encoding="utf-8-sig")
     ghost_code = _code_only(watchdog)
-    if "DefenderRemoved" not in watchdog:
-        fail("enforce_service_floor.ps1: boot watchdog systray kill must be gated on the DefenderRemoved marker")
-    if ghost_code.count("SecurityHealthSystray") != 1 or "+= 'SecurityHealthSystray'" not in ghost_code:
-        fail("enforce_service_floor.ps1: systray kill reappeared in the unconditional boot watchdog list")
+    library = (EXECUTABLES / "zlag_choices.ps1").read_text(encoding="utf-8-sig")
+    if "if (Test-ZLagChoice 'DefenderRemoved') { $names += 'SecurityHealthSystray' }" not in library:
+        fail("zlag_choices.ps1: systray kill must be gated on the DefenderRemoved marker")
+    if "Get-ZLagRemovableProcesses" not in watchdog or "SecurityHealthSystray" in ghost_code:
+        fail("enforce_service_floor.ps1: boot watchdog must take its process list from the user's choices")
 
 
 def validate_gpu_app_protection() -> None:
@@ -616,10 +613,11 @@ def validate_store_removal_contract() -> None:
             fail(f"Store removal verification/disable guard missing: {token}")
     if remover.index('-Name StoreRemoved -Value 1') > remover.index('foreach ($Pkg in $StorePackages)'):
         fail("Store removal intent must be saved before package operations")
-    if "$storeRemoved -and $entry.Name -in @('wlidsvc', 'TokenBroker')" not in repair:
-        fail("AppX repair must not start account services after Store removal")
-    if repair.count('REG_DWORD  *0x1$') != 2:
-        fail("Both watchdog branches must inspect marker value, not just existence")
+    for token in ('BlockMicrosoftAccounts', 'Microsoft.Xbox', 'Microsoft.GamingApp', 'Microsoft.YourPhone'):
+        if token in _code_only(remover):
+            fail(f"Store removal must remove the Store only, found {token}")
+    if re.search(r'wlidsvc[^\n]*start=\s*(auto|disabled)', repair):
+        fail("AppX repair must leave account services on demand for Gaming Services")
 
 
 def validate_audit_regressions() -> None:
@@ -652,7 +650,8 @@ def validate_audit_regressions() -> None:
     if 'Add-MpPreference -ExclusionPath' in toolbox:
         fail('Toolbox download must not bypass antivirus scanning')
 
-    clean = (TASKS / '38_deepClean.yml').read_text(encoding='utf-8-sig')
+    clean = ((TASKS / '17_removeOneDrive.yml').read_text(encoding='utf-8-sig') +
+             (TASKS / '38_deepClean.yml').read_text(encoding='utf-8-sig'))
     for unsafe in ('-RemoveSyncedData', 'wevtutil cl', 'Clear-RecycleBin',
                    'Remove-Item -Recurse', 'Prefetch\\*', 'Windows\\Temp\\*'):
         if unsafe in clean:
@@ -661,8 +660,6 @@ def validate_audit_regressions() -> None:
         fail('Loose temp-file cleanup must be age-gated and skip reparse points')
 
     main = (SRC / 'Configuration' / 'main.yml').read_text(encoding='utf-8-sig')
-    if not re.search(r"17_removeMSAccount\.yml'.*option: 'store-disable'", main):
-        fail('Keep Store must not unconditionally block Microsoft account sign-in')
     if '34_repairAppxRuntime.yml' not in main:
         fail('AppX repair must remain in the playbook')
     repair = (EXECUTABLES / 'repair_appx_runtime.ps1').read_text(encoding='utf-8-sig')
@@ -749,6 +746,63 @@ def validate_kernel_profile() -> None:
         fail('Timer diagnostic must not pretend a transient request is permanent tuning')
 
 
+def validate_choice_contract() -> None:
+    """Every option does its own job only: nothing outside an option may remove,
+    disable or restrict something that option controls."""
+    conf = (SRC / "playbook.conf").read_text(encoding="utf-8-sig")
+    declared = set(re.findall(r"<Name>([^<]+)</Name>", conf))
+    main = (SRC / "Configuration" / "main.yml").read_text(encoding="utf-8-sig")
+    used: set[str] = set()
+    for path in [SRC / "Configuration" / "main.yml", *TASKS.glob("*.yml")]:
+        used |= set(re.findall(r"option:\s*['\"]!?([\w-]+)", path.read_text(encoding="utf-8-sig")))
+    if used - declared:
+        fail(f"options used by tasks but missing from playbook.conf: {sorted(used - declared)}")
+
+    library = (EXECUTABLES / "zlag_choices.ps1").read_text(encoding="utf-8-sig")
+    saved = (TASKS / "01_resetZlagCore.yml").read_text(encoding="utf-8-sig")
+    for marker in re.findall(r"^\s{4}(\w+)\s*=\s*@\(", library, re.M):
+        if f"value: '{marker}'" not in saved:
+            fail(f"01_resetZlagCore.yml: choice marker {marker} is never saved")
+
+    # service -> option that is allowed to disable it from YAML
+    owners = {
+        "Spooler": "printing-remove", "StiSvc": "printing-remove", "Fax": "printing-remove",
+        "wuauserv": "updates-off", "UsoSvc": "updates-off", "WaaSMedicSvc": "updates-off",
+        "OneSyncSvc": "ms-remove", "MapsBroker": "ms-remove", "PhoneSvc": "ms-remove",
+        "WpnService": "notifications-off", "VSS": "restore-off", "SwPrv": "restore-off",
+    }
+    services = (TASKS / "10_services.yml").read_text(encoding="utf-8-sig")
+    for name, option in owners.items():
+        for line in services.splitlines():
+            if f"name: '{name}'" in line and f"option: '{option}'" not in line:
+                fail(f"10_services.yml: {name} must only be disabled with {option}")
+    if re.search(r"name: '(Xbl|Xbox|GamingServices|InstallService|wlidsvc)", services):
+        fail("10_services.yml: Gaming Services dependencies must never be disabled")
+
+    for task, option in (("05_RemoveStoreServices", "store-disable"), ("07_defenderAggressive", "defender-disable"),
+                         ("08_RemoveBluetooth", "bluetooth-disable"), ("09_RemoveWiFi", "wifi-disable"),
+                         ("13_blockUpdates", "updates-off"), ("15_notifications", "notifications-off"),
+                         ("17_removeOneDrive", "ms-remove"), ("20_edgeRemoval", "edge-remove")):
+        if not re.search(rf"!task: \{{path: 'Tasks\\\\{task}\.yml', option: '{option}'\}}", main):
+            fail(f"main.yml: {task} must be gated on {option}")
+
+    for name in ("process_floor.ps1", "enforce_service_floor.ps1", "win11_process_floor.ps1", "final_push.ps1"):
+        text = _code_only((EXECUTABLES / name).read_text(encoding="utf-8-sig"))
+        if "zlag_choices.ps1" not in text or "Test-ZLagServiceProtected" not in text:
+            fail(f"{name}: must respect the user's choices before touching services")
+        for token in ("XblAuthManager", "XboxGipSvc", "GameXc", "ClickToRunSvc", "WslService"):
+            if token in text:
+                fail(f"{name}: {token} is preserved (gaming / user software)")
+
+    # The user's startup entries (GPU control panels, launchers) are preserved.
+    for path in [*EXECUTABLES.glob("*.ps1"), *TASKS.glob("*.yml")]:
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            if "CurrentVersion\\Run\"" in line and "Remove-ItemProperty" in line and "$_" in line:
+                fail(f"{path.name}: blanket startup-entry wipe reintroduced")
+    if "Remove-ItemProperty -Path $key -Name $_.Name" in (EXECUTABLES / "process_floor.ps1").read_text(encoding="utf-8-sig"):
+        fail("process_floor.ps1: blanket startup-entry wipe reintroduced")
+
+
 def main() -> int:
     version = validate_metadata()
     validate_data_files()
@@ -771,6 +825,7 @@ def main() -> int:
     validate_context_menu_contract()
     validate_defender_option_gating()
     validate_gpu_app_protection()
+    validate_choice_contract()
     yaml_note = f"{yaml_count} YAML files parsed; " if yaml_count else ""
     print(
         f"PASS: Z LAG OS v{version}; {task_count} sequential tasks; "

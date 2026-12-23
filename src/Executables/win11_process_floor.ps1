@@ -36,6 +36,8 @@ if ($build -lt 22000) {
 }
 Log ("Windows 11 detected (build " + $build + ") - applying extra process floor.")
 
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+
 # --- 1. HARD KEEP LIST (never stopped/disabled) ---
 $KeepServices = @(
     # Networking - Wi-Fi / Bluetooth / Ethernet / VPN / firewall (untouchable)
@@ -66,6 +68,7 @@ function Test-KeepService {
     param([string]$Name, [object]$Svc)
     if ($KeepServices -contains $Name) { return $true }
     if ($Svc -and $Svc.DisplayName -match 'NVIDIA|AMD|Intel|Audio|Sound|Display|GPU') { return $true }
+    if (Test-ZLagServiceProtected -Name $Name) { return $true }
     return $false
 }
 
@@ -116,13 +119,7 @@ $Win11Disable = @(
     # ULTRA: formerly demand-only Win11 services are now fully disabled for the
     # absolute lowest footprint (notifications, data usage, agent runtime,
     # clipboard history). None are needed for gaming.
-    "AarSvc","Ndu","WpnService","cbdhsvc",
-    # GameXc ("Gaming Services"): the auto-start service behind the Xbox
-    # cloud-gaming / overlay stack. The Xbox app processes are already purged
-    # and GameDVR is killed, so this only removes an idle svchost login cost.
-    # Xbox Live sign-in for PC titles still works via the on-demand
-    # XblAuthManager / XboxGipSvc services (kept demand-only by the base floor).
-    "GameXc"
+    "AarSvc","Ndu","WpnService","cbdhsvc"
 )
 
 # Per-user instances of services already disabled at base level (Win11 spawns
@@ -175,16 +172,21 @@ function Test-ZLagProtectedVendor {
     return ($hay -match 'nvidia|amd|advanced micro devices|intel')
 }
 Log "Removing Windows 11-only bloat apps and WebView host packages..."
-$Win11Packages = @(
-    "Microsoft.Windows.Ai","Microsoft.Copilot","Clipchamp.Clipchamp",
-    "Microsoft.PowerAutomateDesktop","Microsoft.Windows.DevHome",
-    "MicrosoftCorporationII.QuickAssist","MicrosoftCorporationII.MicrosoftFamily",
-    "MicrosoftTeams","MSTeams","Microsoft.OutlookForWindows",
-    "MicrosoftWindows.Client.WebExperience","Microsoft.WindowsFeedbackHub",
-    "Microsoft.GetHelp","Microsoft.Getstarted","Microsoft.Todos",
-    "Microsoft.WindowsCamera","Microsoft.WindowsMaps","Microsoft.WindowsSoundRecorder",
-    "Microsoft.Win32WebViewHost","Microsoft.EdgeWebView"
-)
+$Win11Packages = @()
+if (Test-ZLagChoice 'RemoveMsServices') {
+    $Win11Packages += @(
+        "Microsoft.Windows.Ai","Microsoft.Copilot","Clipchamp.Clipchamp",
+        "Microsoft.PowerAutomateDesktop","Microsoft.Windows.DevHome",
+        "MicrosoftCorporationII.QuickAssist","MicrosoftCorporationII.MicrosoftFamily",
+        "MicrosoftTeams","MSTeams","Microsoft.OutlookForWindows",
+        "MicrosoftWindows.Client.WebExperience","Microsoft.WindowsFeedbackHub",
+        "Microsoft.GetHelp","Microsoft.Getstarted","Microsoft.Todos",
+        "Microsoft.WindowsCamera","Microsoft.WindowsMaps","Microsoft.WindowsSoundRecorder"
+    )
+}
+if (Test-ZLagChoice 'RemoveEdge') {
+    $Win11Packages += @("Microsoft.Win32WebViewHost","Microsoft.EdgeWebView")
+}
 foreach ($Pkg in $Win11Packages) {
     Get-AppxPackage -AllUsers -Name "*$Pkg*" -ErrorAction SilentlyContinue |
         Where-Object { if (Test-ZLagProtectedVendor -Pkg $_) { Log ("  keep (GPU vendor): " + $_.PackageFullName); return $false } else { return $true } } |
@@ -198,26 +200,28 @@ foreach ($Pkg in $Win11Packages) {
 }
 
 # --- 4. Kill Win11-only resident processes ---
-$Win11Processes = @("Copilot","Recall","Widgets","ms-teams","Clipchamp","PhoneExperienceHost","PowerAutomate","DevHome","msedgewebview2","Win32WebViewHost")
+$Win11Processes = @(Get-ZLagRemovableProcesses)
 foreach ($p in $Win11Processes) {
     Stop-Process -Name $p -Force -ErrorAction SilentlyContinue
 }
 Log "Windows 11 resident bloat processes terminated."
 
 # --- 5. Registry: disable Win11 AI / Copilot / Recall / Chat / suggestions ---
-$ai = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"
-if (-not (Test-Path $ai)) { New-Item -Path $ai -Force | Out-Null }
-Set-ItemProperty -Path $ai -Name "DisableAIDataAnalysis" -Value 1 -Type DWord -Force
-Set-ItemProperty -Path $ai -Name "AllowRecallEnablement" -Value 0 -Type DWord -Force
-Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\AI" -Name "RecallEnabled" -Value 0 -Type DWord -Force
+if (Test-ZLagChoice 'RemoveMsServices') {
+    $ai = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"
+    if (-not (Test-Path $ai)) { New-Item -Path $ai -Force | Out-Null }
+    Set-ItemProperty -Path $ai -Name "DisableAIDataAnalysis" -Value 1 -Type DWord -Force
+    Set-ItemProperty -Path $ai -Name "AllowRecallEnablement" -Value 0 -Type DWord -Force
+    Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\AI" -Name "RecallEnabled" -Value 0 -Type DWord -Force
 
-$copilot = "HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot"
-if (-not (Test-Path $copilot)) { New-Item -Path $copilot -Force | Out-Null }
-Set-ItemProperty -Path $copilot -Name "TurnOffWindowsCopilot" -Value 1 -Type DWord -Force
+    $copilot = "HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot"
+    if (-not (Test-Path $copilot)) { New-Item -Path $copilot -Force | Out-Null }
+    Set-ItemProperty -Path $copilot -Name "TurnOffWindowsCopilot" -Value 1 -Type DWord -Force
 
-$chat = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Chat"
-if (-not (Test-Path $chat)) { New-Item -Path $chat -Force | Out-Null }
-Set-ItemProperty -Path $chat -Name "ChatIcon" -Value 3 -Type DWord -Force
+    $chat = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Chat"
+    if (-not (Test-Path $chat)) { New-Item -Path $chat -Force | Out-Null }
+    Set-ItemProperty -Path $chat -Name "ChatIcon" -Value 3 -Type DWord -Force
+}
 
 $adv = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
 Set-ItemProperty -Path $adv -Name "ShowCopilotButton" -Value 0 -Type DWord -Force
@@ -239,4 +243,4 @@ Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" 
 #        final reboot) - restarting explorer under TrustedInstaller would leave
 #        the user without a desktop.
 Log "Windows 11 extra process floor applied. Reboot for full effect."
-Log "Protected: Wi-Fi / Bluetooth / Ethernet and AppX shell + app launching. Edge/WebView2 are removed."
+Log "Protected: Wi-Fi / Bluetooth / Ethernet and AppX shell + app launching. Edge/WebView2 follow your choice."

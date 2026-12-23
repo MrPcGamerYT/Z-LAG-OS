@@ -1,0 +1,146 @@
+# ==============================================================================
+# Z-LAG OS - Final pass: finish every chosen removal, protect everything kept,
+# then verify and write a report to the desktop. Runs last.
+# ==============================================================================
+$ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+
+function Set-ZLagValue {
+    param([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord')
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction SilentlyContinue | Out-Null
+}
+
+$classes = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes'
+$hiddenPages = @()
+
+# ---------------- 1. Windows Security / Defender removal ----------------
+$defenderClsid = '{09A47860-11B0-4DA5-AFA5-26D86198A780}'
+if (Test-ZLagChoice 'DefenderRemoved') {
+    # Blocking the shell extension hides "Scan with Microsoft Defender" everywhere.
+    Set-ZLagValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked' $defenderClsid 'Z-LAG: Defender removed' 'String'
+    foreach ($root in @('*', 'Directory', 'Drive', 'Folder')) {
+        $handler = "$classes\$root\shellex\ContextMenuHandlers\EPP"
+        if (Test-Path -LiteralPath $handler) { Remove-Item -LiteralPath $handler -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $center = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center'
+    Set-ZLagValue "$center\Systray" 'HideSystray' 1
+    foreach ($area in @('Virus and threat protection', 'Account protection', 'Firewall and network protection',
+                        'App and Browser protection', 'Device security', 'Device performance and health', 'Family options')) {
+        Set-ZLagValue "$center\$area" 'UILockdown' 1
+    }
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'SecurityHealth' -ErrorAction SilentlyContinue
+    Stop-Process -Name 'SecurityHealthSystray', 'SecHealthUI' -Force -ErrorAction SilentlyContinue
+    $hiddenPages += 'windowsdefender'
+}
+
+# ---------------- 2. Printing removal ----------------
+if (Test-ZLagChoice 'RemovePrinting') {
+    foreach ($feature in @('Printing-PrintToPDFServices-Features', 'Printing-XPSServices-Features')) {
+        Disable-WindowsOptionalFeature -Online -FeatureName $feature -NoRestart -ErrorAction SilentlyContinue | Out-Null
+    }
+    # Hide every Print / Print To verb (LegacyDisable is reversible).
+    $targets = @(Get-ChildItem -LiteralPath $classes -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
+    $targets += @(Get-ChildItem -LiteralPath "$classes\SystemFileAssociations" -ErrorAction SilentlyContinue |
+        ForEach-Object { 'SystemFileAssociations\' + $_.PSChildName })
+    foreach ($target in $targets) {
+        foreach ($verb in @('print', 'printto', '3D Print')) {
+            $path = "$classes\$target\shell\$verb"
+            if (Test-Path -LiteralPath $path) { Set-ZLagValue $path 'LegacyDisable' '' 'String' }
+        }
+    }
+    $hiddenPages += 'printers'
+}
+
+# ---------------- 3. Other chosen removals ----------------
+if (Test-ZLagChoice 'DisableBluetooth') {
+    Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming\Microsoft\Windows\SendTo\Bluetooth*.lnk" -Force -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    $hiddenPages += 'bluetooth'
+}
+if (Test-ZLagChoice 'DisableWifi') { $hiddenPages += 'network-wifi' }
+if (Test-ZLagChoice 'DisableUpdates') { $hiddenPages += @('windowsupdate', 'windowsupdate-action') }
+if (Test-ZLagChoice 'DisableNotifications') { $hiddenPages += 'notifications' }
+if (Test-ZLagChoice 'StoreRemoved') {
+    Set-ZLagValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'NoUseStoreOpenWith' 1
+}
+
+$visibility = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+if ($hiddenPages.Count -gt 0) {
+    Set-ZLagValue $visibility 'SettingsPageVisibility' ('hide:' + ($hiddenPages -join ';')) 'String'
+}
+
+# ---------------- 4. Keep guard: nothing the user kept may stay disabled ----------------
+$repaired = @()
+$snapshot = Get-Item -LiteralPath $ZLagSnapshotKey -ErrorAction SilentlyContinue
+if ($snapshot) {
+    foreach ($name in $snapshot.GetValueNames()) {
+        if (-not (Test-ZLagServiceProtected -Name $name)) { continue }
+        $original = [int]$snapshot.GetValue($name)
+        $path = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+        $current = (Get-ItemProperty -LiteralPath $path -Name Start -ErrorAction SilentlyContinue).Start
+        if ($null -ne $current -and [int]$current -eq 4 -and $original -ne 4) {
+            Set-ItemProperty -LiteralPath $path -Name Start -Value $original -Type DWord -Force -ErrorAction SilentlyContinue
+            $repaired += $name
+        }
+    }
+}
+
+# ---------------- 5. Verify and report ----------------
+$report = New-Object 'System.Collections.Generic.List[string]'
+$report.Add('Z LAG OS - Setup Report  (' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ')')
+$report.Add('PASS = your choice is in effect.  CHECK = restart, then look at this item.')
+$report.Add('')
+
+function Test-ZLagServicesDisabled {
+    param([string[]]$Names)
+    foreach ($name in $Names) {
+        $start = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name Start -ErrorAction SilentlyContinue).Start
+        if ($null -ne $start -and [int]$start -ne 4) { return $false }
+    }
+    return $true
+}
+
+function Add-ZLagResult {
+    param([string]$Label, [string]$Marker, [scriptblock]$RemovedCheck)
+    if (Test-ZLagChoice $Marker) {
+        $state = 'CHECK'
+        if (& $RemovedCheck) { $state = 'PASS' }
+        $report.Add(('[{0}] {1}: removed / off (your choice)' -f $state, $Label))
+    } else {
+        $broken = @($ZLagFeatureServices[$Marker] | Where-Object { $_ } | Where-Object {
+            $saved = if ($snapshot) { $snapshot.GetValue($_) } else { $null }
+            $now = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$_" -Name Start -ErrorAction SilentlyContinue).Start
+            $null -ne $saved -and $saved -ne 4 -and $now -eq 4
+        })
+        $state = 'PASS'
+        if ($broken.Count -gt 0) { $state = 'CHECK' }
+        $report.Add(('[{0}] {1}: kept (your choice)' -f $state, $Label))
+    }
+}
+
+Add-ZLagResult 'Windows Defender' 'DefenderRemoved' {
+    (Test-ZLagServicesDisabled @('WinDefend')) -and -not (Get-AppxPackage -AllUsers -Name '*SecHealthUI*' -ErrorAction SilentlyContinue)
+}
+Add-ZLagResult 'Bluetooth' 'DisableBluetooth' { Test-ZLagServicesDisabled @('bthserv') }
+Add-ZLagResult 'Wi-Fi' 'DisableWifi' { Test-ZLagServicesDisabled @('WlanSvc') }
+Add-ZLagResult 'Microsoft Store' 'StoreRemoved' { -not (Get-AppxPackage -AllUsers -Name 'Microsoft.WindowsStore' -ErrorAction SilentlyContinue) }
+Add-ZLagResult 'Microsoft apps and services' 'RemoveMsServices' { Test-ZLagServicesDisabled @('OneSyncSvc', 'MapsBroker', 'PhoneSvc') }
+Add-ZLagResult 'Printing' 'RemovePrinting' { Test-ZLagServicesDisabled @('Spooler', 'PrintNotify') }
+Add-ZLagResult 'Windows Update' 'DisableUpdates' { Test-ZLagServicesDisabled @('wuauserv', 'UsoSvc') }
+Add-ZLagResult 'Microsoft Edge / WebView2' 'RemoveEdge' {
+    -not (Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
+}
+Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
+Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }
+
+$report.Add('')
+$report.Add('Always preserved: graphics drivers, your installed software, startup apps and Gaming Services.')
+if ($repaired.Count -gt 0) { $report.Add('Re-enabled because you kept the feature: ' + ($repaired -join ', ')) }
+
+$dataDir = Join-Path $env:ProgramData 'Z-LAG-OS'
+New-Item -Path $dataDir -ItemType Directory -Force -ErrorAction SilentlyContinue | Out-Null
+$report | Set-Content -Path (Join-Path $dataDir 'setup_report.txt') -Encoding UTF8
+$report | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Z LAG Setup Report.txt') -Encoding UTF8
+$report | ForEach-Object { Write-Output "[Z-LAG] $_" }
+exit 0

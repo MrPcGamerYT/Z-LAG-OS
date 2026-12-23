@@ -3,7 +3,7 @@
 [![License: Use Only](https://img.shields.io/badge/License-Proprietary%20%2F%20Use--Only-red.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d7.svg)](https://www.microsoft.com/windows)
 [![Framework: AME Wizard](https://img.shields.io/badge/Framework-AME%20Wizard-orange.svg)](https://ameliorated.io/)
-[![Version: 5.20](https://img.shields.io/badge/Version-5.20-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
+[![Version: 6.0](https://img.shields.io/badge/Version-6.0-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
 [![Build: Stable](https://img.shields.io/badge/Build-Stable-brightgreen.svg)]()
 
 > **Maximum FPS. Zero Lag. No Bloat.** A performance-first AME Wizard playbook engineered for competitive gaming, Android emulators (BlueStacks / MSI App Player / LDPlayer), and low-end hardware — universal for **Windows 10 and Windows 11**.
@@ -13,7 +13,7 @@
 ---
 
 ### ⚠️ CRITICAL DISCLAIMER
-This playbook applies **aggressive system-wide modifications**: it disables telemetry, strips built-in apps, blocks updates, removes the OneDrive client (local sync folders preserved), Edge/WebView2, Cortana/Widgets, purges services, and modifies kernel power & scheduler policies. It is designed for **performance-critical gaming environments only**. Create a restore point and use a **Local Offline Account**.
+This playbook applies **aggressive system-wide modifications**: it disables telemetry, many background services and some Windows features, and modifies power and scheduler policies. Depending on your choices it can also remove Defender, Windows Update, printing, Edge and Microsoft apps. It is designed for **performance-critical gaming environments only**. Back up your files and use a **Local Offline Account**.
 
 ---
 
@@ -38,14 +38,14 @@ This playbook applies **aggressive system-wide modifications**: it disables tele
 
 ## 🎯 Why Z LAG OS
 
-Most "gaming optimizers" flip a few registry switches and call it a day. Z LAG OS is a complete, engineered pipeline of **38 sequential tasks** that rebuilds Windows around one goal: **every CPU cycle, every millisecond of latency, and every megabyte of RAM goes to your game.**
+Most "gaming optimizers" flip a few registry switches and call it a day. Z LAG OS is a complete, engineered pipeline of **39 sequential tasks** that rebuilds Windows around one goal: **every CPU cycle, every millisecond of latency, and every megabyte of RAM goes to your game.**
 
 | Goal | How it is achieved |
 | :--- | :--- |
 | **Latency Minimization** | Reversible foreground/MMCSS and memory profile, hardware-aware GPU scheduling, Windows-managed boot timing, MSI mode on the GPU |
 | **Stable FPS (no mid-game drops)** | Zero scheduled activity during gameplay, thermal-headroom power tuning (no heat-soak throttling), core parking off, Multi-Plane Overlay disabled (no flicker/stutter), memory compression kept ON (no pagefile hitches) |
 | **Raw Input** | Correct 40-byte linear mouse curves (true 1:1, zero acceleration), native driver input queue capacity preserved, USB selective suspend and USB3/PCIe link power management forced OFF so input devices can never sleep mid-game |
-| **Heavy Debloat** | 60 + built-in apps removed, 100 + services disabled or demand-only, telemetry blocked at host + task + service level, Edge/WebView2/OneDrive fully removed |
+| **Heavy Debloat** | Background services disabled or demand-only, telemetry blocked at host + task + service level, and optional removal of Microsoft apps, Edge and more |
 | **RAM Efficiency** | Svchost consolidation, Superfetch/Search indexing off, visual effects off, working-set trims — target idle: **~1.2–1.9 GB RAM, ~40–55 processes** |
 | **Network Latency** | TCP NoDelay/ACK preferences on existing interfaces; supported NIC moderation/EEE preferences applied without restarting adapters. Driver support and latency effects vary; no destructive stack reset |
 | **AppX Stability** | The complete packaged-app runtime framework set is hard-protected, to reduce UWP/sideloaded app launch failures; licensing, account, WebView2 and app-specific dependencies still apply |
@@ -59,7 +59,7 @@ Most "gaming optimizers" flip a few registry switches and call it a day. Z LAG O
 - 🖱️ **Z LAG TOOLBOX right-click menu** — 12 built-in tools including one-click GAME BOOST, standby-memory clear, ping/jitter test, and instant Max FPS power plan re-activation.
 - ⚡ **Maximum FPS power plan** — created once, tuned by GUID, activated and **verified**; the exact plan GUID is recorded so it can always be restored in one click.
 - 🎨 **Custom native experience** — Z LAG Welcome panel at logon (Task Scheduler based — invisible to Startup apps), ElegantDark cursor set, dark theme, custom wallpaper, small auto-hide taskbar, classic context menu on Windows 11.
-- 🛡️ **Runtime-aware debloat** — Store/account removals are option-gated; essential AppX runtime services are preserved and repaired. This is not a guarantee that every app will work.
+- 🛡️ **Your choices are respected** — every removal is its own option, kept features are left alone, and a setup report on the desktop shows the result.
 - 🔁 **Self-healing runtime** — a non-resident watchdog re-locks the service floor at boot/logon, and the AppX launch stack re-arms itself after every purge.
 - 🧪 **Production validation** — release packaging is gated on repository regression checks and Windows PowerShell parsing. These checks do not replace Windows VM/runtime testing.
 
@@ -69,9 +69,9 @@ Most "gaming optimizers" flip a few registry switches and call it a day. Z LAG O
 
 1. Download the latest `Z_LAG_OS.apbx` from [Releases](https://github.com/MrPcGamerYT/Z-LAG-OS/releases).
 2. Download [AME Wizard](https://ameliorated.io/) (latest beta, 0.7+).
-3. **Create a restore point** (the playbook also creates one as its first real action).
+3. **Back up your files and create a restore point.**
 4. Drag the `.apbx` into AME Wizard and follow the setup pages.
-5. Pick your options (browser, Defender, Bluetooth, Wi-Fi, Store — see below).
+5. Pick your options (see [Setup Options](#-setup-options)).
 6. Let it run (~30–60 min). The system reboots automatically when finished.
 
 > 💡 Best results: apply on a **fresh Windows install** with a **local account**.
@@ -116,17 +116,25 @@ Reboot and compare frame-time percentiles under the same workload. See
 
 ## ⚙️ Setup Options
 
-You stay in control of how aggressive the optimization is:
+Every removal is your choice. **The default keeps the feature.** Each option only touches its own feature.
 
-| Page | Default | Max Performance Option | Effect |
-| :--- | :--- | :--- | :--- |
-| **Browser** | Chrome | Brave / OperaGX / None | Pre-installed browser choice |
-| **Defender** | Keep (Recommended) | Disable | Frees ~150–300 MB RAM, removes scanning stutter. Advanced users only |
-| **Bluetooth** | Keep | Disable | Removes the Bluetooth stack. Only for wired-peripheral setups |
-| **Wi-Fi** | Keep | Disable | Stops WLAN services. Ethernet desktops only |
-| **MS Store & Services** | Keep (Recommended) | Remove | Removes listed Store/consumer packages and disables targeted services. Required AppX runtime is kept; account/licensing-dependent apps may not work. Memory savings vary |
+| Option | Default | If you choose to remove / turn off |
+| :--- | :--- | :--- |
+| Browser | Chrome | Installs Chrome, Brave, Opera GX, or nothing |
+| Windows Defender | Keep | Engine, services, Windows Security app, right-click scan entry, tray icon, settings page. SmartScreen is turned off too |
+| Bluetooth | Keep | Services, devices, Send To entry, settings page |
+| Wi-Fi | Keep | Adapters, services, settings page (Ethernet users only) |
+| Microsoft Store | Keep | **The Store only** |
+| Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. **Gaming Services and Xbox are always kept** |
+| Printing and scanning | Keep | Spooler and scan services, Print menu entries, Print to PDF, settings page |
+| Windows Update | On | Update services, policies, hosts, tasks, settings page |
+| Extras (unticked) | Keep | Remove Edge and WebView2 · turn off notifications · turn off System Restore and backup · rename the PC |
 
-**Z-LAG Toolbox** is always installed from [GitHub Releases](https://github.com/MrPcGamerYT/Z-LAG-TOOLBOX/releases) as the official app/driver/tweak hub. App compatibility depends on each installer and its runtime requirements. Keeping AppX services does not restore missing WebView2, application frameworks, gaming services or Store licenses.
+**Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V, WSL and Gaming Services.
+
+After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with PASS, or CHECK if it needs a restart or a look.
+
+> If you remove Edge and choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
 
 ---
 
@@ -203,22 +211,24 @@ The playbook builds a dedicated **"Maximum FPS"** plan and guarantees it is real
 
 ## 🧹 What Is Removed vs Preserved
 
-### Removed / Disabled
-- **Apps**: People, Maps, Alarms, Camera, 3D Viewer, Sticky Notes, Mail/Calendar, Feedback Hub, Get Started, Power Automate, Clipchamp, Office Hub, Teams, Skype, Copilot, Widgets, Bing apps, Solitaire, YourPhone/CrossDevice, Xbox layers (optional), and more
-- **Services**: DiagTrack, dmwappush, WerSvc, SysMain, WSearch, VSS/SwPrv, RpcLocator, SNMPTRAP, vds, WMPNetworkSvc, MSDTC, Windows Backup, MapsBroker, Xbox networking, RemoteRegistry, dozens of per-user service instances, and the full ULTRA floor (System Restore/VSS, notifications, network discovery, file sharing, hotspot/ICS, WebDAV, iSCSI, clipboard history)
-- **Telemetry**: CEIP tasks, compatibility appraiser, 43 hosts-file entries, update-host blocking
-- **Components**: OneDrive client (local sync folders preserved), Edge, WebView2 Runtime, Cortana, News/Feeds, Search highlights, transparency, animations
-- **Optional**: Defender, Bluetooth stack, Wi-Fi stack, Store + MS identity/gaming services
+### Removed / Disabled for everyone
+- **Services**: telemetry (DiagTrack, dmwappush), error reporting, SysMain, Windows Search indexing, biometrics, sensors, remote management, network sharing and other non-gaming extras
+- **Telemetry**: CEIP tasks, compatibility appraiser, hosts-file entries
+- **Interface**: Cortana box, News/Feeds, Search highlights, transparency, animations, background game recording
+
+### Removed only if you choose it
+See [Setup Options](#-setup-options).
 
 ### Preserved (for stability)
 - **GPU drivers, panels & apps** — NVIDIA / AMD / Intel are never touched, including the new **NVIDIA App** (a WinUI3 MSIX package): it keeps its background container / in-game overlay (per-app background policy), and no removal pass — not even the Edge/WebView2 remover — can ever pattern-match a vendor package
 - **Windows Defender (when kept)** — fully functional: services alive, signatures updating (the definition CDN is never blocked), scheduled scans on, security alerts visible, Windows Security app fast. Every Defender-specific tweak is locked behind the `defender-disable` option; the late-running `defender_guard.ps1` re-establishes the keep path if anything interfered
 - **AppX runtime frameworks** — VCLibs, UI.Xaml, .NET Native, WindowsAppRuntime/SDK, App Installer, sign-in brokers, shell surface packages: near-zero footprint, but removing them crashes every packaged app
-- **Windows shell AppX services** — AppXSvc, StateRepository, LicenseManager, ClipSVC stay alive even with "Remove MS Services" so the Start Menu, Search, and Toolbox-installed apps keep launching
+- **Windows shell AppX services** — AppXSvc, StateRepository, LicenseManager, ClipSVC stay alive even when Microsoft apps are removed so the Start Menu, Search, and Toolbox-installed apps keep launching
 - **Text-input stack** — demand-start (0 idle footprint), never hard-disabled, so keyboard input always works
 - **Font cache** — kept (killing it causes shell-wide text-rendering stutter)
 - **Memory compression** — kept ON (prevents pagefile hitching on 8/16 GB systems)
 - **Networking core** — TCP/IP, DHCP, DNS cache, firewall; Wi-Fi/Bluetooth kept unless you opt out
+- **Your software and Gaming Services** — startup entries, installed Office, Hyper-V, WSL, Xbox and Gaming Services
 - **Boot-critical services** — anything with Start ≤ 1 is never touched; the OS always boots cleanly
 - **VC++ Runtimes 2015+, DirectX Jun2010, .NET Framework** — installed/kept for game compatibility
 
@@ -253,6 +263,18 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 ---
 
 ## 📜 Changelog
+
+<details>
+<summary><b>v6.0 — Your choice for every removal</b></summary>
+
+- New separate options: Microsoft apps and services, printing, Windows Update on/off, Edge, notifications, System Restore, PC rename
+- "Remove Store" now removes the Store only; Gaming Services and Xbox are never removed
+- Debloat passes and the boot watchdog check your choices before disabling a service
+- Removing Defender also removes the Windows Security app entry and the right-click scan entry
+- Startup programs are no longer wiped; your software and graphics drivers are left alone
+- Microsoft account sign-in is no longer blocked (Gaming Services need it)
+- Setup report on the desktop
+</details>
 
 <details>
 <summary><b>v5.20 — NVIDIA App fixed + Defender option isolation (keep path fully functional)</b></summary>
@@ -350,7 +372,7 @@ A: No. It's a playbook (`.apbx`) that transforms a clean official Windows instal
 A: Target is **~40–55** at idle (depends on GPU driver and whether Defender/Store are kept). Check anytime: right-click desktop → Z LAG TOOLBOX → System Info (Gamer View).
 
 **Q: Will my UWP / packaged apps crash after the debloat?**
-A: No. The complete AppX runtime framework set (VCLibs, UI.Xaml, WindowsAppRuntime, sign-in brokers, shell surfaces) is hard-protected, and shell AppX services stay alive even with "Remove MS Services" selected.
+A: No. The complete AppX runtime framework set (VCLibs, UI.Xaml, WindowsAppRuntime, sign-in brokers, shell surfaces) is hard-protected, and shell AppX services stay alive even when Microsoft apps are removed selected.
 
 **Q: How do I know the Maximum FPS power plan is really active?**
 A: Settings → Power shows "**Maximum FPS**" selected, and the install log prints `VERIFIED: Maximum FPS plan is ACTIVE`. If any driver installer switches plans later: right-click desktop → Z LAG TOOLBOX → **Activate Max FPS Power Plan**.
@@ -428,4 +450,4 @@ Written permission from the copyright owner (**MR.PC GAMER / Z-LAG Community**) 
 **⭐ Star this repo if you got an FPS boost!**
 
 ---
-*Z LAG OS v5.20 — Zero Lag, Max Performance. Built for gamers, by gamers.*
+*Z LAG OS v6.0 — Zero Lag, Max Performance. Built for gamers, by gamers.*

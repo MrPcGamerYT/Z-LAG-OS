@@ -1,7 +1,7 @@
-title: Removing Microsoft Store & All Microsoft Services
-description: Total removal of Microsoft Store, Xbox, MS account/cloud apps and services. Keeps only the Windows shell's own AppX runtime (Start Menu/Search + app launching) so Z-LAG Toolbox installed apps never crash.
+title: Removing Microsoft Store
+description: Removes the Store packages and its push installer only. Other Microsoft apps follow the ms-remove option; Gaming Services and the Windows AppX runtime are kept.
 actions:
-  - !writeStatus: {status: "Removing Microsoft Store & Microsoft services (total removal)..."}
+  - !writeStatus: {status: "Removing Microsoft Store..."}
   - !powerShell:
       wait: true
       exeDir: true

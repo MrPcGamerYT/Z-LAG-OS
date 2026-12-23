@@ -1,19 +1,10 @@
-title: Deep system clean (temp files and OneDrive client removal)
-description: Runs the idempotent all-user OneDrive remover, then clears recyclable system caches. The OneDrive client, provisioning, shell integration, startup entries, installers and caches are removed. Local synced documents and event logs are preserved.
+title: Deep system clean (component store and old temp files)
+description: Clears recyclable system caches. Local documents and event logs are preserved.
 privilege: TrustedInstaller
 actions:
-  - !writeStatus: {status: "Removing OneDrive completely for all users..."}
-  - !powerShell:
-      wait: true
-      exeDir: true
-      command: '.\remove_onedrive.ps1'
-  - !writeStatus: {status: "OneDrive removal pass finished; local synced documents preserved."}
-
   - !taskKill: {name: 'Cortana', ignoreErrors: true}
   - !taskKill: {name: 'SearchUI', ignoreErrors: true}
-  - !taskKill: {name: 'GameBar', ignoreErrors: true}
-  - !taskKill: {name: 'XboxApp', ignoreErrors: true}
-  - !taskKill: {name: 'YourPhone', ignoreErrors: true}
+  - !taskKill: {name: 'YourPhone', ignoreErrors: true, option: 'ms-remove'}
 
   # Preserve the Recycle Bin (recoverable user data); run component cleanup only.
   - !cmd: {command: 'dism /online /cleanup-image /startcomponentcleanup /quiet'}

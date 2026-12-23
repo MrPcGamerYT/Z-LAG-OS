@@ -8,3 +8,20 @@ actions:
       exeDir: true
       command: '.\reset_zlag_core.ps1'
   - !writeStatus: {status: "Previous Z LAG runtime removed; clean visible files can now be installed."}
+  # ===== SAVE THE USER'S CHOICES (after the reset wipes old markers) =====
+  # One marker per removal selected; no marker = keep. Every later step reads these.
+  - !writeStatus: {status: 'Saving your choices'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DefenderRemoved', type: REG_DWORD, data: '1', option: 'defender-disable'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableBluetooth', type: REG_DWORD, data: '1', option: 'bluetooth-disable'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableWifi', type: REG_DWORD, data: '1', option: 'wifi-disable'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'StoreRemoved', type: REG_DWORD, data: '1', option: 'store-disable'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemoveMsServices', type: REG_DWORD, data: '1', option: 'ms-remove'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemovePrinting', type: REG_DWORD, data: '1', option: 'printing-remove'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableUpdates', type: REG_DWORD, data: '1', option: 'updates-off'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemoveEdge', type: REG_DWORD, data: '1', option: 'edge-remove'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableNotifications', type: REG_DWORD, data: '1', option: 'notifications-off'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableRestore', type: REG_DWORD, data: '1', option: 'restore-off'}
+  - !powerShell:
+      wait: true
+      exeDir: true
+      command: '. .\zlag_choices.ps1; Save-ZLagServiceSnapshot'

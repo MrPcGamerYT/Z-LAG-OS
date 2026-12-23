@@ -17,7 +17,7 @@ actions:
 
   # Section 4: Lock Screen (keep lock screen usable; do NOT lock wallpaper/lock-screen personalization)
   # NoLockScreen / NoChangingLockScreen intentionally omitted so users can change wallpaper & lock screen.
-  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', value: 'DisableLockScreenAppNotifications', type: REG_DWORD, data: '1'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', value: 'DisableLockScreenAppNotifications', type: REG_DWORD, data: '1', option: 'notifications-off'}
 
   # Section 5: Zero Animation & Instant Interface Tweaks
   - !registryValue: {path: 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects', value: 'VisualFXSetting', type: REG_DWORD, data: 2} # Configures global profile style to "Adjust for best performance"
