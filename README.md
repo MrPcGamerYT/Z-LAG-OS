@@ -150,7 +150,7 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 - It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
 - The arrow shows the normal Windows taskbar until you move away. Unread badges and jump lists are only there.
 - Right-click an app to pin, unpin or close it. The dock is on the main monitor only.
-- Remove it from Settings > Apps, or with **Remove Z LAG Dock** in the Start menu.
+- Remove it from Settings > Apps, or with **Remove Z LAG Dock** in the Start menu. This also brings back the normal folder icons.
 
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 

@@ -152,6 +152,8 @@ if ($toolArguments) {
             'timeout /t 2 /nobreak >nul',
             'taskkill /f /im ZLagDock.exe >nul 2>&1',
             '"%~dp0ZLagDock.exe" --restore',
+            "reg delete `"$($shellIcons -replace '^HKLM:', 'HKLM')`" /v 3 /f >nul 2>&1",
+            "reg delete `"$($shellIcons -replace '^HKLM:', 'HKLM')`" /v 4 /f >nul 2>&1",
             ('del /f /q "' + $toolLink + '" "' + $undoLink + '" >nul 2>&1'),
             'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock" /f >nul 2>&1',
             'echo Z LAG Dock removed. The Windows taskbar is back.',
