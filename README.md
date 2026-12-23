@@ -139,7 +139,14 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Optional effects** (unticked): a translucent taskbar ([TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), Windows 11) and a blurred File Explorer ([ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica)). Both are downloaded during setup from fixed releases and checked by SHA-256. Remove them with **Remove Z LAG effects** in the Start menu. Things to know:
+**Optional effects** (unticked), for Windows 10 and 11 (64-bit):
+
+| Effect | Windows 10 | Windows 11 |
+| :--- | :--- | :--- |
+| Translucent taskbar | Z LAG's own helper ([source](src/Executables/zlag_taskbar.cs)) | [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) 2026.4 |
+| Blurred File Explorer | [ExplorerBlurMica](https://github.com/Maplespe/ExplorerBlurMica) 2.1.0, blur | ExplorerBlurMica 2.1.0, acrylic |
+
+The third-party programs are packed into the playbook at build time, from fixed releases checked by SHA-256. Remove the effects with **Remove Z LAG effects** in the Start menu. Things to know:
 
 - They hook into Windows Explorer and can stop working, or make Explorer crash, after a Windows update. Holding Esc while Explorer starts disables the blur DLL so you can remove it.
 - Antivirus or anti-cheat software may object to them.

@@ -147,10 +147,8 @@ if (Test-ZLagChoice 'FxExplorer') {
 }
 if (Test-ZLagChoice 'FxTaskbar') {
     $state = 'CHECK'
-    if (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Microsoft\Windows\Start Menu\Programs\Remove Z LAG effects.lnk')) {
-        $state = 'see taskbar after restart; Windows 11 only'
-    }
-    $report.Add("[$state] Optional effect: translucent taskbar")
+    if (Test-ZLagChoice 'FxTaskbarInstalled') { $state = 'PASS' }
+    $report.Add("[$state] Optional effect: translucent taskbar (look after restart)")
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }
