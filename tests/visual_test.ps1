@@ -92,7 +92,7 @@ for ($i = 0; $i -lt 16; $i++) {
     $graphics.FillRectangle($brush, $i * 64, 0, 64, 768)
 }
 $bitmap.Save($probe, [Drawing.Imaging.ImageFormat]::Bmp)
-Get-Process notepad, WindowsTerminal, cmd -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 (New-Object -ComObject Shell.Application).MinimizeAll()
 [ZLag.Native]::SystemParametersInfo(20, 0, $probe, 3) | Out-Null
 Start-Sleep -Seconds 6
