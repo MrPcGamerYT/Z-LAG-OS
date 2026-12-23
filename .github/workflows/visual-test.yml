@@ -1,0 +1,28 @@
+name: Visual test (screenshots)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/visual-test.yml
+      - tests/visual_test.ps1
+      - src/Executables/zlag_theme.ps1
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the look and take screenshots
+        shell: powershell
+        run: ./tests/visual_test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: visual-output/

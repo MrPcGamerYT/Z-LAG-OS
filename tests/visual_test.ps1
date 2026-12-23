@@ -1,0 +1,77 @@
+# CI only: apply the Z LAG look on a throwaway GitHub runner and screenshot it.
+# Never run this on your own PC.
+$ErrorActionPreference = 'Continue'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This test only runs on a GitHub Actions runner' }
+$root = Split-Path -Parent $PSScriptRoot
+$exec = Join-Path $root 'src/Executables'
+$out = Join-Path $root 'visual-output'
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+
+function Save-Screen {
+    param([string]$Name)
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+    $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+    $quality = New-Object Drawing.Imaging.EncoderParameters 1
+    $quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]70)
+    $path = Join-Path $out "$Name.jpg"
+    $bitmap.Save($path, $codec, $quality)
+    $graphics.Dispose(); $bitmap.Dispose()
+    # Annotations are readable through the API, so the image travels in pieces.
+    $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+    $size = 30000
+    for ($i = 0; $i * $size -lt $text.Length; $i++) {
+        $piece = $text.Substring($i * $size, [Math]::Min($size, $text.Length - $i * $size))
+        Write-Host ("::notice title=$Name-{0:d2}::$piece" -f $i)
+    }
+}
+
+function Start-Desktop {
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Start-Sleep -Seconds 12
+}
+
+$build = [Environment]::OSVersion.Version.Build
+Write-Host "::notice title=info::build $build, explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
+
+& python (Join-Path $root '.github/scripts/fetch_effects.py') | Out-Null
+New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force | Out-Null
+foreach ($marker in 'FxTaskbar', 'FxExplorer') { Set-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' $marker 1 -Type DWord }
+$personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+New-Item -Path $personalize -Force | Out-Null
+Set-ItemProperty $personalize AppsUseLightTheme 0 -Type DWord
+Set-ItemProperty $personalize SystemUsesLightTheme 0 -Type DWord
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' TaskbarAl 1 -Type DWord
+
+Start-Desktop
+Save-Screen 'before'
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'set_wallpaper.ps1') | Out-Null
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
+Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 3
+$wallpaper = "$env:SystemRoot\Web\Wallpaper\Z-LAG_WALLPAPER\Z-LAG_Desktop.jpg"
+Add-Type -Namespace ZLag -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool SystemParametersInfo(int action, int param, string value, int flags);'
+[ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
+Start-Desktop
+
+$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Z LAG Taskbar.lnk'
+$linked = Test-Path $link
+if ($linked) { Start-Process $link }
+Start-Process explorer.exe 'C:\Windows'
+Start-Process notepad.exe
+Start-Sleep -Seconds 4
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Start-Sleep -Seconds 8
+$running = (Get-Process explorer, TaskbarX, TranslucentTB -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object -Unique) -join ','
+Write-Host "::notice title=info2::taskbar link: $linked, running: $running, wallpaper present: $(Test-Path $wallpaper)"
+Save-Screen 'desktop'
+
+(New-Object -ComObject Shell.Application).UndoMinimizeAll()
+Start-Process explorer.exe 'C:\Windows'
+Start-Sleep -Seconds 8
+Save-Screen 'explorer'
+exit 0
