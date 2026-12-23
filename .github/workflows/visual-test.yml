@@ -8,6 +8,7 @@ on:
       - src/Executables/zlag_theme.ps1
       - src/Executables/zlag_dock.cs
       - src/Executables/zlag_tray.cs
+      - src/Executables/zlag_notify.cs
       - src/Executables/build_dock.ps1
 permissions:
   contents: read

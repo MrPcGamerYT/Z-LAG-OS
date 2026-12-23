@@ -221,6 +221,38 @@ $game.Close()
 Start-Sleep -Seconds 2
 $backAfterGame = [ZT]::IsWindowVisible($dock)
 
+# Notifications: our popup instead of the Windows banner, then the history.
+$notifyFile = Join-Path $env:TEMP 'zlagdock-notify.txt'
+Set-Content $notifyFile ''
+$aumid = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$bannerKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$aumid"
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+function Send-Toast {
+    param([string]$Title)
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$Title</text><text>Restyled by Z LAG Dock at the bottom right.</text></binding></visual></toast>")
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show((New-Object Windows.UI.Notifications.ToastNotification $xml))
+}
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Send-Toast 'First message'        # makes Windows register this app
+Start-Sleep -Seconds 14
+$bannerOff = (Get-ItemProperty $bannerKey -ErrorAction SilentlyContinue).ShowBanner -eq 0
+Send-Toast 'Second message'
+Start-Sleep -Seconds 3
+Save-Screen 'popup'
+$popped = [bool](Select-String -Path $notifyFile -Pattern 'Second message' -Quiet)
+Start-Sleep -Seconds 10
+$spot = Get-Spot 'clock'
+[ZT]::Click($spot[0], $spot[1])
+Start-Sleep -Seconds 3
+Save-Screen 'history'
+[ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+$database = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Notifications\wpndatabase.db'
+$errorLog = if (Test-Path $log) { (Get-Content $log -Raw) -replace '\s+', ' ' }
+Write-Host "::notice title=info10::database: $(Test-Path $database) bannerOff=$bannerOff popup=$popped $errorLog"
+
 # Kill the dock like a crash: it must come back by itself.
 $exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
 $child = Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero } | Select-Object -First 1
@@ -228,10 +260,13 @@ Stop-Process -Id $child.Id -Force
 Start-Sleep -Seconds 8
 $revived = [bool](Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero })
 Start-Process $exe -ArgumentList '--stop' -Wait
+Start-Sleep -Seconds 3
+$bannerBack = $null -eq (Get-ItemProperty $bannerKey -ErrorAction SilentlyContinue).ShowBanner
+Write-Host "::notice title=info11::bannerRestored=$bannerBack"
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
 Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored trayIconInDock=$trayInDock trayIconClick=$trayClicked revivedAfterKill=$revived running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
-if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted)) {
+if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack)) {
     Write-Host '::error::Z LAG Dock behaviour check failed'
 }
 Save-Screen 'stopped'

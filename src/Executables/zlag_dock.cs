@@ -3,7 +3,8 @@
 //   --glass   see-through File Explorer windows (violet title bar on Windows 11)
 //   --stop    ask the running copy to exit and put everything back
 //   --restore show the Windows taskbar again (if the dock was ever killed)
-// It restarts itself after a crash. The tray icons are handled in zlag_tray.cs.
+// It restarts itself after a crash. Tray icons are in zlag_tray.cs, notification
+// popups and history in zlag_notify.cs.
 // Nothing is injected into other programs. Compiled on the PC by zlag_theme.ps1
 // with the .NET Framework that ships with Windows, so it must stay C# 5.
 using System;
@@ -187,6 +188,7 @@ namespace ZLag
         private readonly List<Item> slots = new List<Item>();
         private readonly ToolTip tip = new ToolTip();
         private TrayHost host;
+        private Notifications notifications;
         private readonly string layoutFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zlagdock-layout.txt");
         private readonly string pinFile = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Z-LAG\\dock-pins.txt");
@@ -451,6 +453,13 @@ namespace ZLag
                         center.Alignment = StringAlignment.Center;
                         g.DrawString(DateTime.Now.ToShortTimeString(), time, Brushes.White, new RectangleF(x, top, clockWidth, S(22)), center);
                         g.DrawString(DateTime.Now.ToShortDateString(), date, Brushes.Silver, new RectangleF(x, top + S(22), clockWidth, S(18)), center);
+                        if (notifications != null && notifications.Unread > 0)
+                        {
+                            using (SolidBrush dot = new SolidBrush(Color.FromArgb(0, 200, 255)))
+                            {
+                                g.FillEllipse(dot, x + clockWidth - S(8), top + S(4), S(8), S(8));
+                            }
+                        }
                     }
                 }
                 WriteLayout(left, windowTop);
@@ -538,6 +547,7 @@ namespace ZLag
         {
             Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
             if (host != null) { host.Dispose(); host = null; }
+            if (notifications != null) { notifications.Dispose(); notifications = null; }
             if (reserved && IsHandleCreated && !IsDisposed)
             {
                 Native.AppBarData data = BarData();
@@ -584,6 +594,7 @@ namespace ZLag
                 SetHidden(false);
             }
             if (host != null) { host.Raise(); }
+            if (notifications != null) { notifications.Tick(); }
             Taskbar.Hide();
             if (FullScreenApp()) { SetHidden(true); return; }
             SetHidden(false);
@@ -592,6 +603,7 @@ namespace ZLag
             foreach (App app in apps) { state.Append('|').Append(app.Key).Append(app.Windows.Count).Append(app.Active); }
             state.Append(Screen.PrimaryScreen.Bounds).Append(StatusGlyphs());
             if (host != null) { host.Visible(); state.Append(host.Changes); }
+            if (notifications != null) { state.Append('n').Append(notifications.Changes); }
             if (state.ToString() != signature) { signature = state.ToString(); Draw(); }
         }
 
@@ -683,7 +695,7 @@ namespace ZLag
                 reserved = false;
                 Taskbar.Show();
             }
-            else { WinKey(Environment.OSVersion.Version.Build >= 22000 ? (byte)'N' : (byte)'A'); }
+            else if (notifications != null) { notifications.ShowPanel(); }
         }
 
         private void ShowMenu(Item item)
@@ -718,6 +730,13 @@ namespace ZLag
                     });
                 }
             }
+            else if (item.Kind == "clock" && notifications != null)
+            {
+                menu.Items.Add(notifications.Restyle ? "Use Windows popups" : "Use Z LAG popups", null,
+                               delegate { notifications.Restyle = !notifications.Restyle; });
+                menu.Items.Add("Windows notification centre", null,
+                               delegate { WinKey(Environment.OSVersion.Version.Build >= 22000 ? (byte)'N' : (byte)'A'); });
+            }
             if (menu.Items.Count == 0) { return; }
             Native.SetForegroundWindow(Handle);
             menu.Show(Cursor.Position, ToolStripDropDownDirection.AboveRight);
@@ -735,6 +754,7 @@ namespace ZLag
         {
             Show();
             host = new TrayHost();
+            notifications = new Notifications(scale);
             Reserve();
             Taskbar.Hide();
             Tick();
@@ -773,6 +793,7 @@ namespace ZLag
                         if (child.ExitCode == 0) { return; }
                     }
                     Taskbar.Show();
+                    Banners.Restore();
                     failures.RemoveAll(delegate(DateTime t) { return t < DateTime.Now.AddMinutes(-2); });
                     failures.Add(DateTime.Now);
                     if (failures.Count > 4) { return; }   // keep the normal taskbar instead
@@ -784,7 +805,7 @@ namespace ZLag
         private static void Run(string[] args)
         {
             List<string> options = new List<string>(args);
-            if (options.Contains("--restore")) { Taskbar.Show(); return; }
+            if (options.Contains("--restore")) { Taskbar.Show(); Banners.Restore(); return; }
             using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\ZLagDockStop"))
             {
                 if (options.Contains("--stop")) { stop.Set(); return; }

@@ -139,14 +139,16 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs), [tray](src/Executables/zlag_tray.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
+**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs), [tray](src/Executables/zlag_tray.cs), [notifications](src/Executables/zlag_notify.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
 
 | Option | Default | What you get |
 | :--- | :--- | :--- |
-| Z LAG Dock | ticked | Floating neon dock instead of the taskbar: Z start button, pinned and running apps, app tray icons, network/volume/battery, clock. |
+| Z LAG Dock | ticked | Floating neon dock instead of the taskbar: Z start button, pinned and running apps, app tray icons, network/volume/battery, clock, neon notification popups and history. |
 | Neon File Explorer | ticked | Neon folder icons, see-through windows, violet title bar. The window is translucent, not blurred. |
 
 - It behaves like a built-in feature: starts at every sign-in, restarts itself if it crashes, and is listed in Settings > Apps.
+- Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar; right-click it to go back to Windows popups.
+- Calls, alarms, reminders from the Clock app, Windows system questions and security alerts keep the Windows popup, because their buttons are needed. A click on our card opens the app, not the exact message.
 - It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
 - The arrow shows the normal Windows taskbar until you move away. Unread badges and jump lists are only there.
 - Right-click an app to pin, unpin or close it. The dock is on the main monitor only.
