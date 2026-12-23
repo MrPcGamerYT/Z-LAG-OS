@@ -251,7 +251,7 @@ Save-Screen 'history'
 [ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
 $database = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Notifications\wpndatabase.db'
 $errorLog = if (Test-Path $log) { (Get-Content $log -Raw) -replace '\s+', ' ' }
-Write-Host "::notice title=info10::database: $(Test-Path $database) bannerOff=$bannerOff popup=$popped $errorLog"
+Write-Host "::notice title=info10::database: $(Test-Path $database) bannerOff=$bannerOff popup=$popped $((Get-Content $notifyFile) -join '; ') $errorLog"
 
 # Kill the dock like a crash: it must come back by itself.
 $exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'

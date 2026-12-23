@@ -212,12 +212,24 @@ namespace ZLag
         {
             get
             {
-                int state;
-                if (SHQueryUserNotificationState(out state) == 0 && (state == 2 || state == 3 || state == 4 || state == 6)) { return true; }
+                int state = State;
+                return state == 2 || state == 3 || state == 4 || state == 6 || FocusProfile != 0;
+            }
+        }
+
+        public static int State
+        {
+            get { int state; return SHQueryUserNotificationState(out state) == 0 ? state : 0; }
+        }
+
+        public static int FocusProfile
+        {
+            get
+            {
                 ulong focusAssist = 0xD83063EA3BF1C75UL;
                 int stamp, profile, size = 4;
                 return NtQueryWnfStateData(ref focusAssist, IntPtr.Zero, IntPtr.Zero, out stamp, out profile, ref size) == 0
-                       && size == 4 && profile != 0;
+                       && size == 4 ? profile : 0;
             }
         }
 
@@ -531,7 +543,7 @@ namespace ZLag
         private Dictionary<string, string> ours = new Dictionary<string, string>();
         private Panel_ panel;
         private DateTime panelClosed = DateTime.MinValue;
-        private long stamp, newest = -1, seen;
+        private long stamp, newest = -1, seen;   // newest: latest arrival time read
         private int beats;
 
         public int Changes;
@@ -634,12 +646,16 @@ namespace ZLag
             List<Toast> fresh = new List<Toast>();
             foreach (Toast toast in read)
             {
-                top = Math.Max(top, toast.Id);
-                if (newest >= 0 && toast.Id > newest && before.ContainsKey(toast.App)) { fresh.Add(toast); }
+                top = Math.Max(top, toast.Arrived);
+                if (newest >= 0 && toast.Arrived > newest && before.ContainsKey(toast.App)) { fresh.Add(toast); }
             }
             if (read.Count != toasts.Count || top != newest) { Changes++; if (panel != null) { panel.Invalidate(); } }
             newest = Math.Max(top, 0);
             toasts = read;
+            if (fresh.Count > 0 && File.Exists(testFile))
+            {
+                File.AppendAllText(testFile, "state|" + Look.State + "|focus=" + Look.FocusProfile + "|fresh=" + fresh.Count + "\r\n");
+            }
             if (panel != null || Look.Quiet) { return; }
             fresh.Reverse();
             foreach (Toast toast in fresh)
@@ -665,7 +681,7 @@ namespace ZLag
                 y -= (int)(8 * scale);
             }
             if (!File.Exists(testFile)) { return; }
-            try { File.WriteAllText(testFile, test.ToString()); }
+            try { File.AppendAllText(testFile, test.ToString()); }
             catch (IOException) { }
         }
 
