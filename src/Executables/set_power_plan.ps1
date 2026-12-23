@@ -118,22 +118,14 @@ if (-not $targetGuid) {
         }
     }
 
-    # --- 4b. LAPTOP, ON BATTERY ONLY: override the "on battery" (DC) values so
-    #         unplugged use saves power. Plugged-in (AC) values stay maximum.
+    # --- 4b. Performance is identical plugged in and on battery. ------------
+    # Battery Saver would throttle the CPU at low charge, so never auto-start it.
+    & powercfg.exe /setdcvalueindex $targetGuid SUB_ENERGYSAVER ESBATTTHRESHOLD 0 2>$null | Out-Null
+    # A laptop still turns the screen off and sleeps when left idle on battery.
+    # This only happens when nobody is using it, so it costs no FPS.
     if (-not $isDesktop) {
-        Write-Output '[Z-LAG] Laptop selected: applying battery-saving values for unplugged use...'
-        foreach ($setting in @(
-            @('SUB_PROCESSOR','PERFBOOSTMODE','3'),        # efficient boost
-            @('SUB_PROCESSOR','CPMINCORES','10'),          # allow core parking
-            @('SUB_DISK','DISKIDLE','600'),
-            @('SUB_VIDEO','VIDEOIDLE','300'),              # screen off after 5 min
-            @('SUB_SLEEP','STANDBYIDLE','900'),            # sleep after 15 min
-            @('2a737441-1930-4402-8d77-b2bebba308a3','48e6b7a6-50f5-4782-a5d4-53bb8f07e226','1'),
-            @('2a737441-1930-4402-8d77-b2bebba308a3','d4e98f31-5ffe-4ce1-be31-1b38b384c009','2'),
-            @('SUB_PCIEXPRESS','ASPM','2')
-        )) {
-            & powercfg.exe /setdcvalueindex $targetGuid $setting[0] $setting[1] $setting[2] 2>$null | Out-Null
-        }
+        & powercfg.exe /setdcvalueindex $targetGuid SUB_VIDEO VIDEOIDLE 600 2>$null | Out-Null
+        & powercfg.exe /setdcvalueindex $targetGuid SUB_SLEEP STANDBYIDLE 1800 2>$null | Out-Null
     }
 
     # --- 5. ACTIVATE the tuned plan and VERIFY (this was the missing step:
@@ -160,19 +152,16 @@ if (-not $targetGuid) {
     } catch { }
 }
 
-# Laptops keep device power saving, and hibernation so an empty battery does
-# not lose open work.
-if ($isDesktop) {
-    # --- 7. Device-level power gating OFF for USB/HID (input can never sleep). ---
-    try {
-        Get-CimInstance -ClassName MSPower_DeviceEnable -Namespace root\wmi -ErrorAction SilentlyContinue |
-            Where-Object { $_.InstanceName -match '^USB\\|^HID\\' } |
-            ForEach-Object {
-                try { Set-CimInstance -InputObject $_ -Property @{ Enable = $false } -ErrorAction SilentlyContinue } catch { }
-            }
-    } catch { }
-    & powercfg.exe /hibernate off 2>$null | Out-Null
-}
+# --- 7. Device-level power gating OFF for USB/HID (input can never sleep). ---
+try {
+    Get-CimInstance -ClassName MSPower_DeviceEnable -Namespace root\wmi -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceName -match '^USB\\|^HID\\' } |
+        ForEach-Object {
+            try { Set-CimInstance -InputObject $_ -Property @{ Enable = $false } -ErrorAction SilentlyContinue } catch { }
+        }
+} catch { }
+# Laptops keep hibernation so an empty battery does not lose open work.
+if ($isDesktop) { & powercfg.exe /hibernate off 2>$null | Out-Null }
 
 # Leave boot clock, TSC synchronization and dynamic-tick policy to Windows.
 # They are hardware/firmware-sensitive, not universal FPS switches.

@@ -137,12 +137,13 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Edge and WebView2 are always removed.** If you choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
 
-**Desktop or laptop.** Plugged in, both get the same maximum performance.
+**Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 
 | | Desktop | Laptop |
 | :--- | :--- | :--- |
-| On battery | not applicable | efficient boost, core parking, screen off 5 min, sleep 15 min, USB and PCIe power saving |
-| Power throttling, network adapter power saving, USB device power saving | off | left on |
+| CPU, GPU link, USB and network power settings | maximum | maximum, plugged in or not |
+| Battery Saver auto-start | not applicable | off |
+| Idle on battery | not applicable | screen off 10 min, sleep 30 min |
 | Hibernation | off | kept |
 | Fingerprint, camera service, sensors | disabled | kept |
 
@@ -278,7 +279,7 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 <summary><b>v6.0 — Your choice for every removal</b></summary>
 
 - New separate options: Microsoft apps and services, printing, Windows Update on/off, notifications, System Restore, PC rename
-- Desktop or laptop question with a battery-saving profile for laptops
+- Desktop or laptop question; both run at maximum performance
 - "Remove Store" now removes the Store only; Gaming Services and Xbox are never removed
 - Debloat passes and the boot watchdog check your choices before disabling a service
 - Removing Defender also removes the Windows Security app entry and the right-click scan entry

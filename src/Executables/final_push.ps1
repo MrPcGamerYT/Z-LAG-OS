@@ -234,12 +234,9 @@ if ($MaxFpsGuid) {
 }
 
 
-# Windows keeps managing power throttling on laptops (battery life).
-if (Test-ZLagChoice 'DesktopPc') {
-    $PowerControlPath = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling"
-    if (-not (Test-Path $PowerControlPath)) { New-Item -Path $PowerControlPath -Force | Out-Null }
-    Set-ItemProperty -Path $PowerControlPath -Name "PowerThrottlingOff" -Value 1 -Type DWord -Force
-}
+$PowerControlPath = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling"
+if (-not (Test-Path $PowerControlPath)) { New-Item -Path $PowerControlPath -Force | Out-Null }
+Set-ItemProperty -Path $PowerControlPath -Name "PowerThrottlingOff" -Value 1 -Type DWord -Force
 
 
 # ------------------------------------------------------------------------------

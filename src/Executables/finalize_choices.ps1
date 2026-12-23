@@ -136,7 +136,7 @@ if (Test-ZLagChoice 'DesktopPc') {
     if ($hasBattery) { $report.Add('[CHECK] PC type: you chose Desktop, but a battery (laptop or UPS) was found') }
     else { $report.Add('[PASS] PC type: Desktop, maximum performance') }
 } else {
-    $report.Add('[PASS] PC type: Laptop, full power plugged in, battery saving unplugged')
+    $report.Add('[PASS] PC type: Laptop, maximum performance plugged in and on battery')
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }

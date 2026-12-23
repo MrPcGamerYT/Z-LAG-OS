@@ -797,9 +797,9 @@ def validate_choice_contract() -> None:
 
     if not re.search(r"!task: \{path: 'Tasks\\\\20_edgeRemoval\.yml'\}", main):
         fail("main.yml: Edge removal must always run")
-    for name in ("set_power_plan.ps1", "disable_network_offload.ps1"):
+    for name in ("set_power_plan.ps1",):
         if "Test-ZLagChoice 'DesktopPc'" not in (EXECUTABLES / name).read_text(encoding="utf-8-sig"):
-            fail(f"{name}: battery-affecting tweaks must respect the desktop/laptop choice")
+            fail(f"{name}: sleep and hibernation must respect the desktop/laptop choice")
 
     # The user's startup entries (GPU control panels, launchers) are preserved.
     for path in [*EXECUTABLES.glob("*.ps1"), *TASKS.glob("*.yml")]:
