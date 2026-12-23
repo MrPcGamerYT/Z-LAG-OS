@@ -46,6 +46,7 @@ def main():
         runtimes = sorted({dll for path in target.rglob('*') if path.suffix.lower() in ('.dll', '.exe')
                            for dll in ('VCRUNTIME140', 'MSVCP140')
                            if dll.encode() in path.read_bytes().upper()})
+        print(f'::notice::{name} files: ' + ', '.join(sorted(p.name for p in target.rglob('*') if p.suffix.lower() in ('.dll', '.exe'))))
         print(f'::notice::{name}: verified, {found[0].relative_to(EXECUTABLES)}; '
               f'VC++ runtime references: {", ".join(runtimes) or "none"}')
 
