@@ -23,6 +23,31 @@ Get-ChildItem -LiteralPath $commandStoreRoot -ErrorAction SilentlyContinue |
         Write-Host ("COMMANDSTORE name={0} default={1} muiverb={2} model={3} implied={4}" -f $_.PSChildName, $(if ($default) { $default.Value } else { '' }), $properties.MUIVerb, $properties.MultiSelectModel, $properties.ImpliedSelectionModel)
     }
 
+# Read exact values through the registry API as well; PowerShell's formatted
+# property view does not always expose the registry default consistently.
+$knownVerbs = @('Windows.delete', 'Windows.properties', 'Windows.rename', 'Windows.cut', 'Windows.copy', 'Windows.paste', 'Windows.selectall', 'Windows.selectnone', 'Windows.invertselection')
+foreach ($verb in $knownVerbs) {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\' + $verb, $false)
+    if ($null -ne $key) {
+        try {
+            $command = $key.OpenSubKey('command', $false)
+            $commandValue = if ($null -eq $command) { '' } else { [string]$command.GetValue('', '') }
+            if ($null -ne $command) { $command.Close() }
+            Write-Host ("EXACT verb={0} default={1} muiverb={2} model={3} implied={4} command={5}" -f $verb, [string]$key.GetValue('', ''), [string]$key.GetValue('MUIVerb', ''), [string]$key.GetValue('MultiSelectModel', ''), [string]$key.GetValue('ImpliedSelectionModel', ''), $commandValue)
+        } finally { $key.Close() }
+    } else {
+        Write-Host ("EXACT verb={0} exists=False" -f $verb)
+    }
+}
+foreach ($root in @('HKLM:\SOFTWARE\Classes\Directory\Background\shell', 'HKLM:\SOFTWARE\Classes\DesktopBackground\shell')) {
+    Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue | ForEach-Object {
+        $properties = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+        if ($properties.SubCommands) {
+            Write-Host ("CASCADE root={0} name={1} subcommands={2}" -f $root, $_.PSChildName, $properties.SubCommands)
+        }
+    }
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
