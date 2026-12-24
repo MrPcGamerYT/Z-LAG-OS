@@ -11,13 +11,16 @@ actions:
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: 'DisableRealtimeMonitoring', type: REG_DWORD, data: '1'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection', value: 'DisableBehaviorMonitoring', type: REG_DWORD, data: '1'}
 
-  # Stop + disable the Defender engine, network inspection and security UI services.
-  - !powerShell: {command: 'Stop-Service WinDefend -Force -ErrorAction SilentlyContinue; Set-Service WinDefend -StartupType Disabled -ErrorAction SilentlyContinue'}
-  - !powerShell: {command: 'Stop-Service WdNisSvc -Force -ErrorAction SilentlyContinue; Set-Service WdNisSvc -StartupType Disabled -ErrorAction SilentlyContinue'}
-  - !powerShell: {command: 'Stop-Service SecurityHealthService -Force -ErrorAction SilentlyContinue; Set-Service SecurityHealthService -StartupType Disabled -ErrorAction SilentlyContinue'}
+  # Stop + disable Defender's engine, network inspection, security UI and the
+  # Security Center. The strong disabler tries every safe method on both Windows
+  # 10 and 11 and records exactly what Tamper Protection still blocks.
+  - !writeStatus: {status: 'Disabling Windows Defender'}
+  - !powerShell:
+      wait: true
+      exeDir: true
+      command: '.\disable_defender.ps1'
   # Windows Security Center: with no AV left on the machine there is nothing to
-  # surface - disable it here (the keep path keeps wscsvc alive instead).
-  - !powerShell: {command: 'Stop-Service wscsvc -Force -ErrorAction SilentlyContinue; Set-Service wscsvc -StartupType Disabled -ErrorAction SilentlyContinue'}
+  # surface - the strong disabler disables wscsvc above (the keep path keeps it alive instead).
 
   # No scheduled Defender scans may run while Defender is off.
   - !powerShell: {command: 'Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like "\Microsoft\Windows\Windows Defender\*" } | Disable-ScheduledTask -ErrorAction SilentlyContinue; exit 0'}
@@ -27,3 +30,11 @@ actions:
   # security alerts.
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableNotifications', type: REG_DWORD, data: '1'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableEnhancedNotifications', type: REG_DWORD, data: '1'}
+  # Remove the Windows Security app so no Start menu entry is left behind.
+  - !appx: {operation: remove, name: '*Microsoft.SecHealthUI*', type: family}
+  - !appx: {operation: remove, name: '*Microsoft.Windows.SecHealthUI*', type: family}
+  - !writeStatus: {status: 'Removing every trace of Defender'}
+  - !powerShell:
+      wait: true
+      exeDir: true
+      command: '.\remove_defender_traces.ps1'

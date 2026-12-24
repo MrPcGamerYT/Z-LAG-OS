@@ -2,14 +2,8 @@
 # Z-LAG OS - Repair AppX / UWP launch stack (self-healing, marker-aware)
 #
 # Keeps the Windows desktop shell + sideloaded apps working WITHOUT bringing
-# back the Microsoft Store. It reads HKLM:\SOFTWARE\Z-LAG-OS\StoreRemoved:
-#
-#   * StoreRemoved = 1  ->  ONLY the Windows shell's own runtime is ensured
-#                           (LicenseManager, ClipSVC, AppXSvc, StateRepository).
-#                           Microsoft account services (wlidsvc, TokenBroker)
-#                           are left demand-only so "remove MS services" sticks.
-#   * StoreRemoved missing -> full chain including wlidsvc + TokenBroker for
-#                           users who kept Microsoft services.
+# back the Microsoft Store. Only the Windows shell's own runtime is started;
+# Microsoft account services stay on demand.
 #
 # Safe to re-run as Administrator on an already-applied playbook.
 # ==============================================================================
@@ -44,11 +38,7 @@ function Set-ZLagRuntimeAccess {
     return ($inheritExit -eq 0 -and $resetExit -eq 0 -and $grantExit -eq 0)
 }
 
-$storeRemoved = $false
-$marker = Get-ItemProperty -Path "HKLM:\SOFTWARE\Z-LAG-OS" -Name "StoreRemoved" -ErrorAction SilentlyContinue
-$storePolicy = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore" -Name "RemoveWindowsStore" -ErrorAction SilentlyContinue).RemoveWindowsStore
-if (($marker -and $marker.StoreRemoved -eq 1) -or $storePolicy -eq 1) { $storeRemoved = $true }
-Write-Output ("[Z-LAG] Store removed state: " + $storeRemoved)
+
 
 function Set-ServiceStartup {
     param([string]$Name, [ValidateSet("auto", "demand")][string]$Mode = "auto")
@@ -106,25 +96,16 @@ $BootChain = @(
     @{ Name = "camsvc";          Mode = "demand" }
 )
 
-# Only when Microsoft services were KEPT do we force the MS account/identity
-# services back to auto-start (needed by Store-style apps the user may keep).
-if (-not $storeRemoved) {
-    $BootChain += @(
-        @{ Name = "wlidsvc";        Mode = "auto" },
-        @{ Name = "TokenBroker";    Mode = "auto" }
-    )
-} else {
-    # Demand-only: available if a packaged app asks, but 0 processes at idle.
-    $BootChain += @(
-        @{ Name = "wlidsvc";        Mode = "demand" },
-        @{ Name = "TokenBroker";    Mode = "demand" }
-    )
-}
+# Account services stay on demand (the Windows default): Gaming Services and
+# sideloaded apps sign in through them, whatever the Store choice was.
+$BootChain += @(
+    @{ Name = "wlidsvc";     Mode = "demand" },
+    @{ Name = "TokenBroker"; Mode = "demand" }
+)
 
 foreach ($entry in $BootChain) {
     if (Set-ServiceStartup -Name $entry.Name -Mode $entry.Mode) {
-        # Manual account services must not be eagerly started after removal.
-        if (-not ($storeRemoved -and $entry.Name -in @('wlidsvc', 'TokenBroker'))) {
+        if ($entry.Name -notin @('wlidsvc', 'TokenBroker')) {
             Start-ServiceSafe -Name $entry.Name
         }
     }
@@ -157,22 +138,12 @@ if (-not (Set-ZLagRuntimeAccess -Path $installDir)) {
     exit 2
 }
 
-# The watchdog honours the StoreRemoved marker: it never re-enables Microsoft
-# account services on a machine where the user chose to remove them.
 $starter = Join-Path $installDir "start_appx_runtime.cmd"
 $starterContent = @"
 @echo off
 rem Z-LAG OS watchdog: keep packaged-app launch stack alive (Store UI not required)
-reg query "HKLM\SOFTWARE\Z-LAG-OS" /v StoreRemoved 2>nul | findstr /r /c:"REG_DWORD  *0x1$" >nul
-if %errorlevel%==0 (
-    rem Microsoft services were removed - only ensure the Windows shell runtime
-    sc config wlidsvc start= demand >nul 2>&1
-    sc config TokenBroker start= demand >nul 2>&1
-) else (
-    rem Microsoft services kept - full chain
-    sc config wlidsvc start= auto >nul 2>&1
-    sc config TokenBroker start= auto >nul 2>&1
-)
+sc config wlidsvc start= demand >nul 2>&1
+sc config TokenBroker start= demand >nul 2>&1
 sc config LicenseManager start= auto >nul 2>&1
 sc config ClipSVC start= auto >nul 2>&1
 sc config CryptSvc start= auto >nul 2>&1
@@ -184,11 +155,6 @@ net start CryptSvc >nul 2>&1
 net start LicenseManager >nul 2>&1
 net start ClipSVC >nul 2>&1
 net start AppXSvc >nul 2>&1
-reg query "HKLM\SOFTWARE\Z-LAG-OS" /v StoreRemoved 2>nul | findstr /r /c:"REG_DWORD  *0x1$" >nul
-if not %errorlevel%==0 (
-    net start wlidsvc >nul 2>&1
-    net start TokenBroker >nul 2>&1
-)
 "@
 Set-Content -Path $starter -Value $starterContent -Encoding ASCII
 
@@ -230,8 +196,4 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($triggerBo
 & $env:ComSpec /d /c ('"' + $starter + '"') 2>$null | Out-Null
 
 Write-Output "[Z-LAG] AppX runtime is self-healing (task: $taskName)."
-if ($storeRemoved) {
-    Write-Output "[Z-LAG] Store removed -> Microsoft account services left demand-only (may trigger-start when an app needs sign-in)."
-} else {
-    Write-Output "[Z-LAG] Store kept -> wlidsvc + ClipSVC + LicenseManager + TokenBroker auto-start."
-}
+Write-Output "[Z-LAG] Windows app runtime healthy; account services available on demand."

@@ -40,6 +40,15 @@ if (-not $isAdmin) {
     exit 1
 }
 
+# Without the choices library the watchdog cannot know what the user kept, so it
+# must do nothing rather than guess.
+$choicesLibrary = Join-Path $PSScriptRoot 'zlag_choices.ps1'
+if (-not (Test-Path -LiteralPath $choicesLibrary)) {
+    Write-ZLagFloorLog 'ERROR: zlag_choices.ps1 is missing; nothing was changed.'
+    exit 4
+}
+. $choicesLibrary
+
 function Set-ZLagRuntimeAccess {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
@@ -70,18 +79,17 @@ $targetServices = @(
     'DPS', 'WdiServiceHost', 'WdiSystemHost', 'TroubleshootingSvc', 'DcpSvc',
     'UhsSvc', 'WEPHOSTSVC', 'wercplsupport', 'diagsvc',
     'diagnosticshub.standardcollector.service', 'InventorySvc',
-    'DoSvc', 'UsoSvc', 'WaaSMedicSvc', 'wuauserv', 'defragsvc',
+    'UsoSvc', 'WaaSMedicSvc', 'wuauserv', 'defragsvc',
     'fhsvc', 'pla', 'wmiApSrv', 'AppMgmt', 'AeLookupSvc', 'AxInstSV',
 
-    # Cloud/content/Xbox/phone and safe per-user service templates.
+    # Cloud/content/phone and safe per-user service templates.
     'OneSyncSvc', 'UserDataSvc', 'UnistoreSvc', 'PimIndexMaintenanceSvc',
     'MessagingService', 'BcastDVRUserService', 'CaptureService',
     'CloudBackupRestoreSvc', 'AarSvc', 'cbdhsvc', 'WpnService',
     'WpnUserService', 'UdkUserSvc', 'shpamsvc', 'Ndu', 'DusmSvc',
     'NcdAutoSetup', 'wcncsvc', 'NPSMSvc', 'MapsBroker', 'PhoneSvc',
     'WalletService', 'NaturalAuthentication', 'lfsvc', 'dcsvc',
-    'spectrum', 'svsvc', 'XblAuthManager', 'XblGameSave', 'XboxNetApiSvc',
-    'XboxGipSvc',
+    'spectrum', 'svsvc',
 
     # Printing, imaging, sensors and optional consumer hardware helpers.
     # NOTE: TabletInputService is intentionally NOT in this list - it is part
@@ -102,14 +110,13 @@ $targetServices = @(
 
     # Optional platform/enterprise components already disabled by the floor.
     'SCardSvc', 'ScDeviceEnum', 'SCPolicySvc', 'CertPropSvc', 'EFS',
-    'NfcSvc', 'SEMgrSvc', 'embeddedmode', 'vmcompute', 'HvHost', 'vmms', 'hns',
+    'NfcSvc', 'SEMgrSvc', 'embeddedmode', 
     'vmicguestinterface', 'vmicheartbeat', 'vmickvpexchange', 'vmicrdv',
     'vmicshutdown', 'vmictimesync', 'vmicvmsession', 'vmicvss', 'AJRouter',
-    'LxssManager', 'WslService', 'LxssManagerUser', 'P9RdrService',
     'AppVClient', 'EntAppSvc', 'AssignedAccessManagerSvc', 'UevAgentService',
     'CscService', 'TieringEngineService', 'MixedRealityOpenXRSvc',
     'SharedRealitySvc', 'GraphicsPerfSvc', 'edgeupdate', 'edgeupdatem',
-    'MicrosoftEdgeElevationService', 'ClickToRunSvc'
+    'MicrosoftEdgeElevationService'
 ) | Select-Object -Unique
 
 # Defense-in-depth: even if a future edit accidentally adds one of these names,
@@ -185,6 +192,7 @@ function Invoke-ZLagFloorEnforcement {
             $name = $key.PSChildName
             $baseName = Get-ZLagBaseServiceName -Name $name
             if ($hardKeep -contains $name -or $hardKeep -contains $baseName) { continue }
+            if (Test-ZLagServiceProtected -Name $name) { continue }
 
             $properties = Get-ItemProperty -Path $key.PSPath -Name Start -ErrorAction SilentlyContinue
             if ($null -ne $properties.Start -and [int]$properties.Start -le 1) {
@@ -229,21 +237,13 @@ function Invoke-ZLagFloorEnforcement {
     # when the user chose defender-disable - on a kept-Defender machine the
     # icon must survive every boot (part of the "kept Defender feels broken"
     # fix).
-    $ghostProcesses = @(
-        'OneDrive', 'msedge', 'msedgewebview2', 'MicrosoftEdgeUpdate', 'Widgets',
-        'WidgetService', 'Copilot', 'Recall', 'YourPhone', 'PhoneExperienceHost',
-        'Teams', 'ms-teams', 'SkypeBackgroundHost', 'GameBar', 'GameBarFTServer',
-        'GameBarPresenceWriter', 'XboxApp', 'CrossDevice',
-        'SearchHost'
-    )
-    $defMarker = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'DefenderRemoved' -ErrorAction SilentlyContinue).DefenderRemoved
-    if ($defMarker -eq 1) { $ghostProcesses += 'SecurityHealthSystray' }
+    $ghostProcesses = @('SearchHost') + @(Get-ZLagRemovableProcesses)
     foreach ($processName in $ghostProcesses) {
         Stop-Process -Name $processName -Force -ErrorAction SilentlyContinue
     }
 
     $marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
-    New-Item -Path $marker -Force -ErrorAction SilentlyContinue | Out-Null
+    if (-not (Test-Path -LiteralPath $marker)) { New-Item -Path $marker -Force | Out-Null }
     New-ItemProperty -Path $marker -Name 'ServiceFloorLastRun' -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
     New-ItemProperty -Path $marker -Name 'ServiceFloorTargetCount' -Value $targetServices.Count -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 
@@ -262,6 +262,7 @@ if (-not (Set-ZLagRuntimeAccess -Path $installDir)) {
     exit 3
 }
 Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force -ErrorAction Stop
+Copy-Item -LiteralPath $choicesLibrary -Destination (Join-Path $installDir 'zlag_choices.ps1') -Force -ErrorAction Stop
 Remove-Item -LiteralPath (Join-Path $dataDir 'enforce_service_floor.ps1') -Force -ErrorAction SilentlyContinue
 if (-not (Set-ZLagRuntimeAccess -Path $installDir)) {
     Write-ZLagFloorLog ('ERROR: Could not apply normal runtime folder access: ' + $installDir)

@@ -19,6 +19,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 # DefenderRemoved marker). When Defender is kept, none of it may touch
 # Defender / Windows Security.
 # ------------------------------------------------------------------------------
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
 $defenderRemoved = $false
 $zlagMarker = Get-ItemProperty -Path "HKLM:\SOFTWARE\Z-LAG-OS" -Name "DefenderRemoved" -ErrorAction SilentlyContinue
 if ($zlagMarker -and $zlagMarker.DefenderRemoved -eq 1) { $defenderRemoved = $true }
@@ -106,6 +107,7 @@ if ($defenderRemoved) {
     Write-Output "[+] Defender kept: security-center alerts and systray left intact."
 }
 
+if (Test-ZLagChoice 'DisableNotifications') {
 # ---- GENERIC SHELL NOTIFICATION LOCKDOWN (never Defender-specific) ----
 # Universal Windows Notification System Global Engine Hard-Kill
 $WpnPolicies = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications"
@@ -120,6 +122,7 @@ Set-ItemProperty -Path $WpnPath -Name "ToastEnabled" -Value 0 -Type DWord -Force
 $PolicyExplPath = "HKCU:\Software\Policies\Microsoft\Windows\Explorer"
 if (-not (Test-Path $PolicyExplPath)) { New-Item -Path $PolicyExplPath -Force | Out-Null }
 Set-ItemProperty -Path $PolicyExplPath -Name "NoNotificationBalloon" -Value 1 -Type DWord -Force
+}
 
 
 # ------------------------------------------------------------------------------
@@ -129,8 +132,7 @@ Write-Output "[+] Halting non-essential services to drop background active handl
 
 $ServicesToKill = @(
     "DiagTrack", "dmwappushservice", "WerSvc", "PcaSvc", "SysMain", "WSearch",
-    "WbioSrvc", "MapsBroker", "Fax", "XblAuthManager", "XblGameSave", "XboxNetApiSvc",
-    "XboxGipSvc", "RetailDemo", "RemoteRegistry", "UsoSvc", "BDESVC",
+    "WbioSrvc", "MapsBroker", "Fax", "RetailDemo", "RemoteRegistry", "UsoSvc", "BDESVC",
     # NOTE: TabletInputService stays demand-start (handled by the services
     # task) - hard-disabling it broke keyboard input in UWP/search surfaces.
     "TrkWks", "StiSvc", "wisvc", "SensorDataService", 
@@ -148,6 +150,7 @@ $ServicesToKill = @(
 )
 
 foreach ($Svc in $ServicesToKill) {
+    if (Test-ZLagServiceProtected -Name $Svc) { continue }
     if (Get-Service -Name $Svc -ErrorAction SilentlyContinue) {
         Stop-Service -Name $Svc -Force -ErrorAction SilentlyContinue
         Set-Service -Name $Svc -StartupType Disabled -ErrorAction SilentlyContinue
@@ -160,22 +163,12 @@ foreach ($Svc in $ServicesToKill) {
 # ------------------------------------------------------------------------------
 Write-Output "[+] Terminating non-core application background nodes & desktop layouts..."
 
-$GhostProcesses = @(
-    "OneDrive", "MicrosoftEdgeUpdate", "msedge", "Teams", "WidgetService", 
-    "SearchHost", "YourPhone", "SkypeBackgroundHost",
-    "GameBarPresenceWriter", "Cortana", "mobsync"
-    # NOTE: ctfmon (keyboard/IME loader) is intentionally NOT killed - killing it
-    # can break text input for the current session.
-    # NOTE: SecurityHealthSystray (Windows Security systray) is only killed when
-    # the user chose defender-disable - on a kept-Defender machine it is the
-    # visible Windows Security icon and must stay.
-)
-if ($defenderRemoved) { $GhostProcesses += "SecurityHealthSystray" }
+$GhostProcesses = @("SearchHost", "mobsync") + @(Get-ZLagRemovableProcesses)
 foreach ($Proc in $GhostProcesses) {
     Stop-Process -Name $Proc -Force -ErrorAction SilentlyContinue
 }
 
-if ((Get-CimInstance Win32_OperatingSystem).Caption -like "*Windows 11*") {
+if ((Test-ZLagChoice 'RemoveMsServices') -and (Get-CimInstance Win32_OperatingSystem).Caption -like "*Windows 11*") {
     Get-AppxPackage -AllUsers *WebExperience* | Remove-AppxPackage -ErrorAction SilentlyContinue
 }
 

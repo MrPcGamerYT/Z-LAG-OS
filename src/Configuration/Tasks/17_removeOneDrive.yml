@@ -1,0 +1,10 @@
+title: Remove OneDrive (part of the Microsoft services choice)
+description: Removes the OneDrive client, provisioning, shell integration, startup entries and caches. Local synced documents are preserved.
+privilege: TrustedInstaller
+actions:
+  - !writeStatus: {status: "Removing OneDrive completely for all users..."}
+  - !powerShell:
+      wait: true
+      exeDir: true
+      command: '.\remove_onedrive.ps1'
+  - !writeStatus: {status: "OneDrive removal pass finished; local synced documents preserved."}

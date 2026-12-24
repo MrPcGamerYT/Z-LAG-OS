@@ -47,6 +47,8 @@ function Log([string]$m) {
     Add-Content -Path $logFile -Value $line -Encoding ASCII -ErrorAction SilentlyContinue
 }
 
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+
 # --- 1. svchost consolidation: never split service hosts (fewer processes) ---
 Log "Consolidating service hosts into shared pools..."
 Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control" -Name "SvcHostSplitThresholdInKB" -Value 380000000 -Type DWord -Force
@@ -149,16 +151,14 @@ $Disable = @(
     "OneSyncSvc","UserDataSvc","UnistoreSvc","PimIndexMaintenanceSvc",
     "MessagingService","BcastDVRUserService","WSearch",
     "CloudBackupRestoreSvc","MapsBroker","wisvc",
-    # Xbox
-    "XblAuthManager","XblGameSave","XboxNetApiSvc","XboxGipSvc",
     # Telemetry / errors / diagnostics / compatibility
     "DiagTrack","dmwappushservice","WerSvc","WEPHOSTSVC","wercplsupport","PcaSvc",
     "DPS","WdiServiceHost","WdiSystemHost","TroubleshootingSvc","DcpSvc","UhsSvc",
     "diagsvc","diagnosticshub.standardcollector.service","InventorySvc",
-    # Updates / delivery (Windows Update is already blocked)
-    "UsoSvc","WaaSMedicSvc","wuauserv","DoSvc",
+    # Updates (skipped unless the user turned Windows Update off)
+    "UsoSvc","WaaSMedicSvc","wuauserv",
     # Edge / Office updaters
-    "edgeupdate","edgeupdatem","MicrosoftEdgeElevationService","ClickToRunSvc",
+    "edgeupdate","edgeupdatem","MicrosoftEdgeElevationService",
     # Superfetch / RAM hogs
     "SysMain",
     # Printing / imaging / biometrics / sensors
@@ -177,10 +177,9 @@ $Disable = @(
     "IpxlatCfgSvc",
     # Smart card / NFC / embedded / Hyper-V
     "SCardSvc","ScDeviceEnum","SCPolicySvc","NfcSvc","SEMgrSvc","embeddedmode",
-    "vmcompute","HvHost","vmms","hns","AJRouter",
+    "AJRouter",
     "vmicguestinterface","vmicheartbeat","vmickvpexchange","vmicrdv",
     "vmicshutdown","vmictimesync","vmicvmsession","vmicvss",
-    "LxssManager","WslService","LxssManagerUser","P9RdrService",
     # Data usage / misc safe kills
     "Ndu","AarSvc","dcsvc","shpamsvc","DusmSvc","NcdAutoSetup","wcncsvc","NPSMSvc",
     "NetTcpActivator","NetPipeActivator","NetMsmqActivator",
@@ -209,7 +208,7 @@ $servicePassDeadline = (Get-Date).AddSeconds(60)
 foreach ($name in $Disable) {
     Get-Service -Name "$name*" -ErrorAction SilentlyContinue | ForEach-Object {
         $svc = $_
-        if (Test-KeepService -Name $svc.Name -Svc $svc) {
+        if ((Test-KeepService -Name $svc.Name -Svc $svc) -or (Test-ZLagServiceProtected -Name $svc.Name)) {
             Log ("  keep (protected): " + $svc.Name)
         } elseif (Test-CriticalStart -Name $svc.Name) {
             Log ("  skip (boot/system service): " + $svc.Name)
@@ -304,31 +303,13 @@ foreach ($tp in $taskPaths) {
 }
 Log "ULTRA: background apps banned + telemetry/maintenance wakeups disabled."
 
-# --- 6. Clear startup Run entries (nothing auto-spawns at logon) ---
-$runKeys = @(
-    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
-    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run",
-    "HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run"
-)
-foreach ($key in $runKeys) {
-    if (Test-Path $key) {
-        Get-ItemProperty -Path $key -ErrorAction SilentlyContinue |
-            Get-Member -MemberType NoteProperty -ErrorAction SilentlyContinue |
-            ForEach-Object { Remove-ItemProperty -Path $key -Name $_.Name -ErrorAction SilentlyContinue }
-    }
-}
-Log "Startup Run entries cleared."
+# --- 6. Startup entries are preserved: they belong to the user's software and
+#        graphics drivers.
 
 # --- 7. Kill resident bloat processes, including any surviving WebView2 host ---
 # SecurityHealthSystray (Windows Security systray) is only killed when the
 # user chose defender-disable - on a kept-Defender machine it must stay.
-$Ghost = @(
-    "OneDrive","Teams","msedge","msedgewebview2","Win32WebViewHost","MicrosoftEdgeUpdate","WidgetService","SearchHost",
-    "YourPhone","SkypeBackgroundHost","GameBarPresenceWriter","GameBar","XboxApp",
-    "CrossDevice","PhoneExperienceHost","Widgets",
-    "GameBarFTServer"
-)
-if ($defenderRemoved) { $Ghost += "SecurityHealthSystray" }
+$Ghost = @("SearchHost") + @(Get-ZLagRemovableProcesses)
 foreach ($p in $Ghost) {
     Stop-Process -Name $p -Force -ErrorAction SilentlyContinue
 }
@@ -361,5 +342,5 @@ try {
 #        final reboot). Restarting explorer here would run it in the
 #        TrustedInstaller session and leave the user without a desktop.
 Log "ULTRA idle process + RAM floor applied. Reboot for full effect."
-Log "Disabled: VSS/System Restore, notifications, discovery, file sharing, hotspot."
+Log "Features the user chose to keep were left untouched."
 Log "Protected: Windows core, Wi-Fi / Bluetooth / Ethernet and AppX shell + app launching. Edge/WebView2 are removed."

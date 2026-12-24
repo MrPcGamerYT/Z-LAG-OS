@@ -56,7 +56,8 @@ function Set-ZLagRegistryValue {
         [Parameter(Mandatory = $true)][ValidateSet('String', 'ExpandString', 'DWord')][string]$Type
     )
 
-    New-Item -Path $Path -Force -ErrorAction SilentlyContinue | Out-Null
+    # -Force on an existing key would erase its values (and the installer choices).
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force -ErrorAction SilentlyContinue | Out-Null }
     if ($Name -eq '') {
         # Registry providers represent a key's unnamed/default value via Set-Item.
         Set-Item -Path $Path -Value ([Environment]::ExpandEnvironmentVariables([string]$Value)) -Force -ErrorAction SilentlyContinue

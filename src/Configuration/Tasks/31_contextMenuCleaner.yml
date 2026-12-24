@@ -54,12 +54,8 @@ actions:
 
   # ========== REMOVE "EDIT WITH PHOTOS" AND "PRINT" ==========
   - !registryValue: {path: 'HKCR\SystemFileAssociations\image\shell\edit', operation: delete}
-  - !registryValue: {path: 'HKCR\SystemFileAssociations\image\shell\print', operation: delete}
   - !registryValue: {path: 'HKCR\jpegfile\shell\edit', operation: delete}
   - !registryValue: {path: 'HKCR\pngfile\shell\edit', operation: delete}
-  - !registryValue: {path: 'HKCR\jpegfile\shell\print', operation: delete}
-  - !registryValue: {path: 'HKCR\pngfile\shell\print', operation: delete}
-  - !registryValue: {path: 'HKCR\*\shell\print', operation: delete}
 
   # ========== REMOVE "CUSTOMIZE THIS FOLDER" ==========
   - !registryValue: {path: 'HKCR\Directory\ShellEx\ContextMenuHandlers\{ef1b7f6b-9022-43de-bc6e-fdbe04c1d589}', operation: delete}
@@ -109,19 +105,10 @@ actions:
   - !registryValue: {path: 'HKCR\Application\shellex\ContextMenuHandlers\{1d27f844-3a1f-4410-85ac-146d78461dae}', operation: delete}
   - !registryValue: {path: 'HKCR\*\shellex\ContextMenuHandlers\Troubleshoot', operation: delete}
 
-  # ========== REMOVE "SCAN WITH WINDOWS DEFENDER" ==========
-  - !registryValue: {path: 'HKCR\*\shellex\ContextMenuHandlers\{09A47860-541B-475F-9FA5-D43A2B0D4F5D}', operation: delete}
-  - !registryValue: {path: 'HKCR\Directory\shellex\ContextMenuHandlers\{09A47860-541B-475F-9FA5-D43A2B0D4F5D}', operation: delete}
-  - !registryValue: {path: 'HKCR\Drive\shellex\ContextMenuHandlers\{09A47860-541B-475F-9FA5-D43A2B0D4F5D}', operation: delete}
-  - !registryValue: {path: 'HKCR\*\shellex\ContextMenuHandlers\{8369AB20-56C9-11D0-94E8-00AA0059CE02}', operation: delete}
-
   # ========== REMOVE "EDIT WITH PAINT 3D" ==========
   - !registryValue: {path: 'HKCR\SystemFileAssociations\image\shell\3D Edit', operation: delete}
   - !registryValue: {path: 'HKCR\pngfile\shell\3D Edit', operation: delete}
   - !registryValue: {path: 'HKCR\jpegfile\shell\3D Edit', operation: delete}
-  - !registryValue: {path: 'HKCR\SystemFileAssociations\image\shell\3D Print', operation: delete}
-  - !registryValue: {path: 'HKCR\pngfile\shell\3D Print', operation: delete}
-  - !registryValue: {path: 'HKCR\jpegfile\shell\3D Print', operation: delete}
 
   # ========== REMOVE "BURN TO DISC" ==========
   - !registryValue: {path: 'HKCR\ISOFile\shell\burn', operation: delete}

@@ -1,0 +1,61 @@
+name: Visual test (screenshots)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/visual-test.yml
+      - tests/visual_test.ps1
+      - src/Executables/zlag_theme.ps1
+      - src/Executables/install_dock.ps1
+      - src/Executables/install_runtimes.ps1
+      - src/Executables/configure_zlag_context_menu.ps1
+permissions:
+  contents: read
+  checks: write
+jobs:
+  screenshot:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the look and take screenshots
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNER_LABEL: ${{ matrix.os }}
+        run: |
+          try { ./tests/visual_test.ps1 } catch {
+              Write-Host "::error::$(("$_ @ $($_.InvocationInfo.PositionMessage)") -replace '\r?\n', '%0A')"; exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: visual-output/
+
+  runtimes:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and install the runtimes
+        shell: powershell
+        run: |
+          $out = ./src/Executables/install_runtimes.ps1
+          $out | ForEach-Object { Write-Host "::notice title=runtime::$_" }
+          if ($out -match 'FAILED') { Write-Host "::error::$($out -match 'FAILED')"; exit 1 }
+          if (-not (Test-Path "$env:SystemRoot\System32\d3dx9_43.dll")) { Write-Host '::error::DirectX missing'; exit 1 }
+      - name: Installer choices survive the context menu setup
+        shell: powershell
+        run: |
+          $key = 'HKLM:\SOFTWARE\Z-LAG-OS'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord | Out-Null
+          ./src/Executables/configure_zlag_context_menu.ps1
+          $v = Get-ItemProperty $key
+          if ($v.FxTaskbar -ne 1 -or -not $v.ZLagContextMenuDate) { Write-Host "::error::choices erased: $v"; exit 1 }
+          exit 0

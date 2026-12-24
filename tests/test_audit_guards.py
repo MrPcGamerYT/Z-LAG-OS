@@ -34,6 +34,7 @@ class AuditGuardTests(unittest.TestCase):
         validation.validate_network_hosts_regressions()
         validation.validate_windows_compatibility()
         validation.validate_kernel_profile()
+        validation.validate_choice_contract()
 
     def test_reversed_hags_value(self):
         self.assert_rejected('set_gpu_scheduling.ps1', "-Name 'HwSchMode' -Value 2", "-Name 'HwSchMode' -Value 1")
@@ -48,10 +49,19 @@ class AuditGuardTests(unittest.TestCase):
         self.assert_rejected('install_toolbox.ps1', 'Write-Host $line', 'Write-Output $line')
 
     def test_destructive_cleanup(self):
-        self.assert_rejected('38_deepClean.yml', '.\\remove_onedrive.ps1', '.\\remove_onedrive.ps1 -RemoveSyncedData')
+        self.assert_rejected('17_removeOneDrive.yml', '.\\remove_onedrive.ps1', '.\\remove_onedrive.ps1 -RemoveSyncedData')
 
-    def test_account_block_option(self):
-        self.assert_rejected('main.yml', "17_removeMSAccount.yml', option: 'store-disable'", "17_removeMSAccount.yml'")
+    def test_ungated_printing_removal(self):
+        self.assert_rejected('10_services.yml', "startup: 4, option: 'printing-remove'}", "startup: 4}", validation.validate_choice_contract)
+
+    def test_ungated_update_block(self):
+        self.assert_rejected('main.yml', "13_blockUpdates.yml', option: 'updates-off'", "13_blockUpdates.yml'", validation.validate_choice_contract)
+
+    def test_floor_ignoring_choices(self):
+        self.assert_rejected('process_floor.ps1', 'Test-ZLagServiceProtected', 'Test-Nothing', validation.validate_choice_contract)
+
+    def test_store_removal_stays_store_only(self):
+        self.assert_rejected('RemoveStoreServices.ps1', "'Microsoft.WindowsStore',", "'Microsoft.WindowsStore', 'Microsoft.GamingApp',", validation.validate_store_removal_contract)
 
     def test_release_mutates_tag(self):
         self.assert_rejected('build-release.yml', 'set -euo pipefail', 'set -euo pipefail\n          git push origin :refs/tags/example')

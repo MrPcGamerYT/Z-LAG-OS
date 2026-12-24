@@ -16,6 +16,8 @@
 #     exact same plan.
 # ==============================================================================
 $ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+$isDesktop = Test-ZLagChoice 'DesktopPc'
 
 $UltimateTemplate = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
 $HighPerformance  = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
@@ -116,6 +118,16 @@ if (-not $targetGuid) {
         }
     }
 
+    # --- 4b. Performance is identical plugged in and on battery. ------------
+    # Battery Saver would throttle the CPU at low charge, so never auto-start it.
+    & powercfg.exe /setdcvalueindex $targetGuid SUB_ENERGYSAVER ESBATTTHRESHOLD 0 2>$null | Out-Null
+    # A laptop still turns the screen off and sleeps when left idle on battery.
+    # This only happens when nobody is using it, so it costs no FPS.
+    if (-not $isDesktop) {
+        & powercfg.exe /setdcvalueindex $targetGuid SUB_VIDEO VIDEOIDLE 600 2>$null | Out-Null
+        & powercfg.exe /setdcvalueindex $targetGuid SUB_SLEEP STANDBYIDLE 1800 2>$null | Out-Null
+    }
+
     # --- 5. ACTIVATE the tuned plan and VERIFY (this was the missing step:
     #        older builds created and tuned the plan but never confirmed the
     #        switch, so Balanced could silently stay active). ----------------
@@ -135,7 +147,7 @@ if (-not $targetGuid) {
     # --- 6. Record the plan GUID so the context-menu tool re-activates the
     #        exact same plan later. ------------------------------------------
     try {
-        New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force -ErrorAction SilentlyContinue | Out-Null
+        if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Z-LAG-OS')) { New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force | Out-Null }
         New-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'MaxFpsPlanGuid' -Value $targetGuid -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
     } catch { }
 }
@@ -148,7 +160,8 @@ try {
             try { Set-CimInstance -InputObject $_ -Property @{ Enable = $false } -ErrorAction SilentlyContinue } catch { }
         }
 } catch { }
-& powercfg.exe /hibernate off 2>$null | Out-Null
+# Laptops keep hibernation so an empty battery does not lose open work.
+if ($isDesktop) { & powercfg.exe /hibernate off 2>$null | Out-Null }
 
 # Leave boot clock, TSC synchronization and dynamic-tick policy to Windows.
 # They are hardware/firmware-sensitive, not universal FPS switches.

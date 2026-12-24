@@ -50,7 +50,7 @@ Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Adva
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarMn'           0 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'EnableSnapAssistFlyout' 0 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'DisallowShaking'     1 'DWord'
-Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl'           0 'DWord'
+Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl'           1 'DWord'
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa'           0 'DWord'
 if ($compat.SupportsTaskbarSi) {
     Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarSi'           0 'DWord'
@@ -103,7 +103,9 @@ Set-ZLagUserValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1 'DW
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode'   1 'DWord'
 
 # --- Notifications ---
-Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' 0 'DWord'
+if ((Get-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'DisableNotifications' -ErrorAction SilentlyContinue).DisableNotifications -eq 1) {
+    Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' 0 'DWord'
+}
 
 # --- Search / suggestions / content delivery ---
 Set-ZLagUserValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled'      0 'DWord'

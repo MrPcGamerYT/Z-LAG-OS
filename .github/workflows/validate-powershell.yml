@@ -10,11 +10,16 @@ jobs:
       - name: Parse all Windows PowerShell payloads without executing them
         shell: powershell
         run: |
-          ./tests/validate_powershell.ps1
-          ./tests/test_toolbox_download.ps1
-          ./tests/test_hosts_file.ps1
-          ./tests/test_windows_compatibility.ps1
-          ./tests/test_kernel_profile.ps1
+          try {
+              ./tests/validate_powershell.ps1
+              ./tests/test_toolbox_download.ps1
+              ./tests/test_hosts_file.ps1
+              ./tests/test_windows_compatibility.ps1
+              ./tests/test_kernel_profile.ps1
+              ./tests/test_choices.ps1
+          } catch {
+              Write-Host "::error::$(("$_ @ $($_.InvocationInfo.PositionMessage)") -replace '\r?\n', '%0A')"; exit 1
+          }
   structure:
     runs-on: ubuntu-latest
     steps:

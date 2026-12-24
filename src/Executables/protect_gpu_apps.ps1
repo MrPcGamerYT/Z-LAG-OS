@@ -43,6 +43,9 @@ if (-not $isAdmin) {
     exit 1
 }
 
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+$microsoftRemoved = Test-ZLagChoice 'RemoveMsServices'
+
 # --- 1. Vendor + protection detection ------------------------------------------
 # A package is PROTECTED when its publisher or name belongs to a GPU vendor,
 # or it is part of the Windows Security / packaged-app runtime stack.
@@ -53,6 +56,10 @@ function Test-ZLagProtectedPackage {
     $publisher = [string]$Pkg.Publisher
     if ($publisher -match 'nvidia|advanced micro devices|\bamd\b|intel corporation') { return $true }
     if ($name -match 'nvidia|amd|intel') { return $true }
+    # The user's own apps are never restricted, and neither are Microsoft apps
+    # unless the user chose to remove Microsoft services.
+    if ($publisher -notmatch 'Microsoft') { return $true }
+    if (-not $microsoftRemoved) { return $true }
     # Windows Security UI (Defender status app) - its background pre-load must
     # keep working so the Windows Security app opens instantly.
     if ($name -match 'sechealthui|windowsdefender') { return $true }

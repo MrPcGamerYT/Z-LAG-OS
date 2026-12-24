@@ -1,21 +1,9 @@
 # ==============================================================================
-# Z-LAG OS - Microsoft Store & Microsoft Services TOTAL Removal Engine
-# Runs ONLY when the user picks "Remove Microsoft Store & All MS Services".
-#
-#   * Uninstalls + deprovisions the Store and every Microsoft consumer/cloud app
-#     and checks registered packages plus provisioning after removal.
-#   * Stops + disables Microsoft account / cloud / identity / telemetry services
-#     including per-user templates so the setting survives a new logon.
-#   * Sets a marker (HKLM:\SOFTWARE\Z-LAG-OS\StoreRemoved=1) so the AppX repair
-#     step knows NOT to re-enable Microsoft account services afterwards.
-#
-# NOTE ON THE SMALL PRINT: the Windows desktop shell itself (Start Menu, Search,
-# Action Center) is a packaged-app runtime. Those 4 tiny services
-# (AppXSvc, StateRepository, LicenseManager, ClipSVC) are PART OF WINDOWS, not
-# "Store bloat" - deleting them breaks the shell and makes apps installed by
-# Z-LAG Toolbox crash with "The service has not been started". They are kept so
-# everything keeps working; Microsoft account sign-in (wlidsvc) + Web Account
-# Manager (TokenBroker) remain demand-only for packaged-app compatibility.
+# Z-LAG OS - Microsoft Store removal (the Store ONLY)
+# Runs only when the user picks "Remove Microsoft Store".
+# Other Microsoft apps and services have their own option (ms-remove). Gaming
+# Services, account sign-in, InstallService and the Windows AppX runtime are
+# kept so games, winget and sideloaded apps keep working.
 # ==============================================================================
 
 $ErrorActionPreference = "Continue"
@@ -30,53 +18,16 @@ $failures = New-Object 'System.Collections.Generic.List[string]'
 # Save intent before mutation so subsequent runtime repair respects the selection,
 # even if Windows refuses one of the packages. This is not a success marker.
 $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
-New-Item -Path $ZlagKey -Force -ErrorAction Stop | Out-Null
+if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 New-ItemProperty -Path $ZlagKey -Name StoreRemoved -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
 New-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
-Write-Output "[Z-LAG] Purging Microsoft Store + Microsoft services (total removal)..."
+Write-Output "[Z-LAG] Removing Microsoft Store..."
 
-# --- 1. AppX removal for Store & Microsoft cloud/identity packages ---
+# --- 1. AppX removal for the Store packages ---
 $StorePackages = @(
     'Microsoft.WindowsStore',
     'Microsoft.StorePurchaseApp',
-    'Microsoft.Services.Store.Engagement',
-    'Microsoft.GamingApp',
-    'Microsoft.XboxApp',
-    'Microsoft.XboxGamingOverlay',
-    'Microsoft.XboxIdentityProvider',
-    'Microsoft.XboxSpeechToTextOverlay',
-    'Microsoft.Xbox.TCUI',
-    'Microsoft.XboxGameCallableUI',
-    'Microsoft.YourPhone',
-    'MicrosoftWindows.CrossDevice',
-    'Microsoft.BingNews',
-    'Microsoft.BingWeather',
-    'Microsoft.MicrosoftOfficeHub',
-    'Microsoft.WindowsFeedbackHub',
-    'Microsoft.GetHelp',
-    'Microsoft.Getstarted',
-    'Microsoft.WindowsMaps',
-    'Microsoft.WindowsAlarms',
-    'Microsoft.WindowsCamera',
-    'Microsoft.MicrosoftStickyNotes',
-    'microsoft.windowscommunicationsapps',
-    'Microsoft.People',
-    'Microsoft.MicrosoftSolitaireCollection',
-    'Microsoft.Todos',
-    'Microsoft.ZuneMusic',
-    'Microsoft.ZuneVideo',
-    'Microsoft.WindowsSoundRecorder',
-    'Clipchamp.Clipchamp',
-    'Microsoft.Microsoft3DViewer',
-    'Microsoft.SkypeApp',
-    'MicrosoftTeams',
-    'MSTeams',
-    'Microsoft.Copilot',
-    'Microsoft.Advertising',
-    'MixedReality.Portal',
-    'Microsoft.Windows.DevHome',
-    'Microsoft.PowerAutomateDesktop',
-    'Microsoft.OutlookForWindows'
+    'Microsoft.Services.Store.Engagement'
 )
 
 # Defense-in-depth vendor guard (fixes: "NVIDIA App not working"): even though
@@ -118,16 +69,8 @@ foreach ($Pkg in $StorePackages) {
     }
 }
 
-# --- 2. Stop + disable Microsoft account/cloud/identity/telemetry services ---
-#     (Removed "totally": they cannot auto-start, so 0 processes at idle.)
-$StoreServices = @(
-    "InstallService", "PushToInstall",
-    "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc",
-    "OneSyncSvc", "UserDataSvc", "UnistoreSvc", "PimIndexMaintenanceSvc",
-    # CDPSvc/CDPUserSvc are pairing infrastructure, not Store services.
-    "MessagingService", "BcastDVRUserService",
-    "WSearch", "MapsBroker", "wisvc"
-)
+# --- 2. Stop + disable the Store-only push installer ---
+$StoreServices = @("PushToInstall")
 
 foreach ($Svc in $StoreServices) {
     # Match only the base service or per-user instances, never unrelated prefixes.
@@ -152,44 +95,13 @@ foreach ($Svc in $StoreServices) {
     }
 }
 
-# Microsoft account sign-in + Web Account Manager: drop to demand-only.
-# They are not explicitly started here, but can still start if a sideloaded app asks for them -
-# this preserves sign-in dependencies used by some sideloaded apps.
-foreach ($Svc in @("wlidsvc", "TokenBroker")) {
-    Get-Service -Name $Svc -ErrorAction SilentlyContinue | ForEach-Object {
-        Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
-        Set-Service -Name $_.Name -StartupType Manual -ErrorAction SilentlyContinue
-    }
-}
-
-# KEEP the Windows shell's own AppX runtime healthy so the Start Menu/Search and
-# Z-LAG Toolbox installed apps never crash:
-foreach ($Svc in @("LicenseManager", "ClipSVC")) {
-    Get-Service -Name $Svc -ErrorAction SilentlyContinue | ForEach-Object {
-        Set-Service -Name $_.Name -StartupType Automatic -ErrorAction SilentlyContinue
-        Start-Service -Name $_.Name -ErrorAction SilentlyContinue
-    }
-}
-foreach ($Svc in @("AppXSvc", "StateRepository")) {
-    Get-Service -Name $Svc -ErrorAction SilentlyContinue | ForEach-Object {
-        Set-Service -Name $_.Name -StartupType Manual -ErrorAction SilentlyContinue
-    }
-}
-
-# --- 3. Policy & registry lockdown for Store + MS accounts ---
+# --- 3. Store policies ---
 $StorePolicyPath = "HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore"
 if (-not (Test-Path $StorePolicyPath)) { New-Item -Path $StorePolicyPath -Force | Out-Null }
 Set-ItemProperty -Path $StorePolicyPath -Name "RemoveWindowsStore" -Value 1 -Type DWord -Force
 # Do NOT set DisableStoreApps=1 - that blocks ALL packaged apps and is the cause
 # of "file system error (-2147416359)" on everything the toolbox installs.
 Remove-ItemProperty -Path $StorePolicyPath -Name "DisableStoreApps" -ErrorAction SilentlyContinue
-
-$SysPolicyPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System"
-if (-not (Test-Path $SysPolicyPath)) { New-Item -Path $SysPolicyPath -Force | Out-Null }
-Set-ItemProperty -Path $SysPolicyPath -Name "BlockMicrosoftAccounts" -Value 1 -Type DWord -Force
-
-$SecSysPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
-Set-ItemProperty -Path $SecSysPath -Name "NoConnectedUser" -Value 3 -Type DWord -Force
 
 $PushInstallPath = "HKLM:\SOFTWARE\Policies\Microsoft\PushToInstall"
 if (-not (Test-Path $PushInstallPath)) { New-Item -Path $PushInstallPath -Force | Out-Null }

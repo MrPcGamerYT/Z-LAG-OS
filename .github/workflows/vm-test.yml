@@ -1,0 +1,54 @@
+name: Windows 10 and 11 VM test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/vm-test.yml
+      - tests/vm/**
+permissions:
+  contents: read
+  checks: write
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        windows: ['10', '11']
+        choices: [keep, remove]
+    env:
+      VM_NAME: win${{ matrix.windows }}-${{ matrix.choices }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af
+          df -h / /mnt
+      - name: Start a fresh Windows virtual machine
+        run: |
+          big=$( [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail / | tail -1)" ] && echo /mnt || echo "$HOME" )
+          dir="$big/zlagvm"
+          sudo mkdir -p "$dir/storage" "$dir/shared" "$dir/oem/repo"
+          sudo chown -R "$USER" "$dir"
+          cp tests/vm/install.bat tests/vm/run.ps1 tests/vm/sync.ps1 "$dir/oem/"
+          cp -r src tests "$dir/oem/repo/"
+          keep='none pc-laptop defender-keep bluetooth-keep wifi-keep store-keep ms-keep printing-keep updates-on notifications-keep fx-taskbar fx-explorer'
+          remove='none pc-desktop defender-disable bluetooth-disable wifi-disable store-disable ms-remove printing-remove updates-off notifications-off restore-off rename-pc fx-taskbar fx-explorer'
+          if [ '${{ matrix.choices }}' = keep ]; then echo "$keep" > "$dir/oem/options.txt"; else echo "$remove" > "$dir/oem/options.txt"; fi
+          echo "VM_DIR=$dir" >> "$GITHUB_ENV"
+          docker run -d --name windows --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN \
+            -e VERSION='${{ matrix.windows }}' -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=64G \
+            -e ARGUMENTS='-qmp unix:/storage/qmp.sock,server=on,wait=off' \
+            -v "$dir/storage:/storage" -v "$dir/shared:/shared" -v "$dir/oem:/oem" \
+            --stop-timeout 30 docker.io/dockurr/windows:6.06
+      - name: Install the playbook, restart and check
+        run: |
+          sudo python3 -m pip install --quiet --break-system-packages pillow || sudo python3 -m pip install --quiet pillow
+          if ! sudo --preserve-env=VM_NAME,VM_DIR,GH_TOKEN,GITHUB_REPOSITORY,GITHUB_SHA python3 tests/vm/monitor.py > monitor.log 2>&1; then
+            cat monitor.log
+            echo "::error::$( (tail -n 25 monitor.log; docker ps -a --format '{{.Status}}'; docker logs --tail 15 windows 2>&1) | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | tail -c 3500)"
+            exit 1
+          fi

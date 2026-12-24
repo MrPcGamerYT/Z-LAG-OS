@@ -35,6 +35,7 @@ actions:
       value: 'DisableFileSyncNGSC'
       type: REG_DWORD
       data: 1
+      option: 'ms-remove'
 
   # Disable diagnostics level (IMPORTANT)
   - !registryValue:

@@ -17,8 +17,8 @@ actions:
   # Value must match final_push.ps1 / process_floor.ps1: a HIGH threshold = fewer
   # svchost processes. (Previously 38000000 here actually increased process count.)
   - !registryValue: {path: 'HKLM\SYSTEM\CurrentControlSet\Control', value: 'SvcHostSplitThresholdInKB', type: REG_DWORD, data: 380000000}
-  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', value: 'EnableSmartScreen', type: REG_DWORD, data: 0}
-  - !registryValue: {path: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer', value: 'SmartScreenEnabled', type: REG_SZ, data: 'Off'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', value: 'EnableSmartScreen', type: REG_DWORD, data: 0, option: 'defender-disable'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer', value: 'SmartScreenEnabled', type: REG_SZ, data: 'Off', option: 'defender-disable'}
   # NOTE: HwSchMode (Hardware-Accelerated GPU Scheduling) is no longer set
   # statically here. set_gpu_scheduling.ps1 (task 26) inspects the installed
   # GPU and OS build first: HAGS ON for modern GPUs (RTX / RX 6000+ / Arc),
@@ -80,4 +80,3 @@ actions:
   - !registryValue: {path: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\BstkSVC.exe\PerfOptions', value: 'CpuPriorityClass', type: REG_DWORD, data: 3}
   
   # Registry deletions via PowerShell (correctly enumerate + clear Run entries)
-  - !powerShell: {command: 'Get-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Property | ForEach-Object { Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name $_ -ErrorAction SilentlyContinue }', runas: currentUserElevated}
