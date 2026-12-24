@@ -161,18 +161,24 @@ namespace ZLag {
             }
         }
 
-        private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string association) {
+        private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string[] associations) {
             IntPtr contextPointer = IntPtr.Zero;
-            IntPtr associationKey = IntPtr.Zero;
             IntPtr keysPointer = IntPtr.Zero;
+            var associationKeys = new List<IntPtr>();
             try {
-                // A background menu is associated with its class key, not merely
-                // with the folder object. Supplying that key is what makes the
-                // default Shell composite load Directory\\Background/DesktopBackground.
-                int keyResult = RegOpenKeyEx(HkeyClassesRoot, association, 0, KeyRead, out associationKey);
-                if (keyResult != 0) { throw new InvalidOperationException("RegOpenKeyEx(" + association + ") failed: " + keyResult); }
-                keysPointer = Marshal.AllocCoTaskMem(IntPtr.Size);
-                Marshal.WriteIntPtr(keysPointer, associationKey);
+                // A background menu is associated with its class keys, not merely
+                // with the folder object. Desktop Shell hosts include both the
+                // DesktopBackground and Directory\\Background associations.
+                foreach (string association in associations) {
+                    IntPtr associationKey;
+                    int keyResult = RegOpenKeyEx(HkeyClassesRoot, association, 0, KeyRead, out associationKey);
+                    if (keyResult != 0) { throw new InvalidOperationException("RegOpenKeyEx(" + association + ") failed: " + keyResult); }
+                    associationKeys.Add(associationKey);
+                }
+                keysPointer = Marshal.AllocCoTaskMem(IntPtr.Size * associationKeys.Count);
+                for (int i = 0; i < associationKeys.Count; i++) {
+                    Marshal.WriteIntPtr(keysPointer, i * IntPtr.Size, associationKeys[i]);
+                }
 
                 // Build the same default composite used by Shell hosts. A plain
                 // CreateViewObject does not provide all registry-verb routing.
@@ -183,16 +189,16 @@ namespace ZLag {
                 data.cidl = 0;
                 data.apidl = IntPtr.Zero;
                 data.punkAssociationInfo = IntPtr.Zero;
-                data.cKeys = 1;
+                data.cKeys = (uint)associationKeys.Count;
                 data.aKeys = keysPointer;
                 Guid iid = new Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719");
                 int hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
-                if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu(" + association + ") failed: 0x" + hr.ToString("X8")); }
+                if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu(" + string.Join(",", associations) + ") failed: 0x" + hr.ToString("X8")); }
                 return ReadContextMenu(contextPointer);
             } finally {
                 if (contextPointer != IntPtr.Zero) { Marshal.Release(contextPointer); }
                 if (keysPointer != IntPtr.Zero) { Marshal.FreeCoTaskMem(keysPointer); }
-                if (associationKey != IntPtr.Zero) { RegCloseKey(associationKey); }
+                foreach (IntPtr associationKey in associationKeys) { RegCloseKey(associationKey); }
             }
         }
 
@@ -201,7 +207,7 @@ namespace ZLag {
             try {
                 int hr = SHGetDesktopFolder(out desktopPointer);
                 if (hr < 0) { throw new InvalidOperationException("SHGetDesktopFolder failed: 0x" + hr.ToString("X8")); }
-                return QueryBackground(desktopPointer, IntPtr.Zero, "DesktopBackground");
+                return QueryBackground(desktopPointer, IntPtr.Zero, new[] { "DesktopBackground", @"Directory\Background" });
             } finally {
                 if (desktopPointer != IntPtr.Zero) { Marshal.Release(desktopPointer); }
             }
@@ -222,7 +228,7 @@ namespace ZLag {
                 Guid shellFolder = new Guid("000214E6-0000-0000-C000-000000000046");
                 hr = desktop.BindToObject(folderPidl, IntPtr.Zero, ref shellFolder, out folderPointer);
                 if (hr < 0) { throw new InvalidOperationException("BindToObject failed: 0x" + hr.ToString("X8")); }
-                return QueryBackground(folderPointer, folderPidl, @"Directory\Background");
+                return QueryBackground(folderPointer, folderPidl, new[] { @"Directory\Background" });
             } finally {
                 if (folderPidl != IntPtr.Zero) { Marshal.FreeCoTaskMem(folderPidl); }
                 if (folderPointer != IntPtr.Zero) { Marshal.Release(folderPointer); }
