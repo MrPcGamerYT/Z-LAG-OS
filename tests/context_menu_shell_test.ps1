@@ -137,12 +137,19 @@ namespace ZLag {
 
                 menu = CreatePopupMenu();
                 if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
-                // CMF_EXPLORE | CMF_ASYNCVERBSTATE | CMF_SYNCCASCADEMENU = 0x1404.
-                // Query a static cascade synchronously, just as Explorer does.
-                int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0x1404);
+                // Use the newest available QueryContextMenu interface. CMF_NORMAL
+                // is the standard context-menu host mode; submenu messages are
+                // forwarded only for actual popup handles below.
+                int inserted;
+                if (context3 != null) {
+                    inserted = context3.QueryContextMenu(menu, 0, 1, 0x7fff, 0);
+                } else if (context2 != null) {
+                    inserted = context2.QueryContextMenu(menu, 0, 1, 0x7fff, 0);
+                } else {
+                    inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0);
+                }
                 if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed: 0x" + inserted.ToString("X8")); }
                 output.Add("D|inserted=" + inserted + "|begin");
-                NotifyMenu(menu, 0, context2, context3);
                 ReadMenu(menu, 0, output, context2, context3);
                 return output.ToArray();
             } finally {
