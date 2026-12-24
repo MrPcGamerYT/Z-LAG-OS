@@ -136,7 +136,7 @@ Add-ZLagResult 'Windows Defender' 'DefenderRemoved' {
     (Test-ZLagServicesDisabled @('WinDefend')) -and -not (Get-AppxPackage -AllUsers -Name '*SecHealthUI*' -ErrorAction SilentlyContinue)
 }
 if ((Test-ZLagChoice 'DefenderRemoved') -and (Get-MpComputerStatus -ErrorAction SilentlyContinue).IsTamperProtected) {
-    $report.Add('        Tamper Protection is ON, so Windows blocked turning Defender off. Turn it off, then run the playbook again.')
+    $report.Add('        Tamper Protection is ON, so Windows blocked turning Defender off. It must be off before the playbook runs.')
 }
 Add-ZLagResult 'Bluetooth' 'DisableBluetooth' { Test-ZLagServicesDisabled @('bthserv') }
 Add-ZLagResult 'Wi-Fi' 'DisableWifi' { Test-ZLagServicesDisabled @('WlanSvc') }
