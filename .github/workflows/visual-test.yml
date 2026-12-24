@@ -103,16 +103,6 @@ jobs:
         shell: powershell
         run: |
           $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-          $commandStore = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell'
-          $existing = Get-ChildItem $commandStore -ErrorAction SilentlyContinue | Where-Object {
-              $_.PSChildName -like 'Windows.*' -and (Test-Path (Join-Path $_.PSPath 'command'))
-          } | Select-Object -First 1
-          if ($existing) {
-              Set-ItemProperty 'HKLM:\SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox' -Name SubCommands -Value $existing.PSChildName -Force
-              Write-Host "::notice::PROBE_EXISTING=$($existing.PSChildName)"
-          } else {
-              Write-Host '::notice::PROBE_EXISTING=none'
-          }
           try {
               & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/context_menu_shell_test.ps1
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
