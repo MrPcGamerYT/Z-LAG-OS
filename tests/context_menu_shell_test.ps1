@@ -39,8 +39,29 @@ namespace ZLag {
         [PreserveSig] int GetCommandString(uint id, uint flags, IntPtr reserved, IntPtr name, uint length);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DEFCONTEXTMENU {
+        public IntPtr hwnd;
+        public IntPtr pcmcb;
+        public IntPtr pidlFolder;
+        public IntPtr psf;
+        public uint cidl;
+        public IntPtr apidl;
+        public IntPtr punkAssociationInfo;
+        public uint cKeys;
+        public IntPtr aKeys;
+    }
+
     public static class ContextMenuShell {
+        private const uint KeyRead = 0x20019;
+        private static readonly IntPtr HkeyClassesRoot = new IntPtr(unchecked((int)0x80000000));
+
         [DllImport("shell32.dll")] private static extern int SHGetDesktopFolder(out IntPtr folder);
+        [DllImport("shell32.dll")] private static extern int SHCreateDefaultContextMenu(ref DEFCONTEXTMENU data, ref Guid riid, out IntPtr value);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegOpenKeyEx(IntPtr key, string subkey, uint options, uint access, out IntPtr result);
+        [DllImport("advapi32.dll")] private static extern int RegCloseKey(IntPtr key);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
         [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
         [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
@@ -62,14 +83,9 @@ namespace ZLag {
             }
         }
 
-        private static string[] Query(IShellFolder folder) {
-            Guid iid = new Guid("000214F4-0000-0000-C000-000000000046");
-            IntPtr contextPointer = IntPtr.Zero;
+        private static string[] ReadContextMenu(IntPtr contextPointer) {
             IntPtr menu = IntPtr.Zero;
             try {
-                // Zero selected items requests the folder/background menu.
-                int hr = folder.GetUIObjectOf(IntPtr.Zero, 0, null, ref iid, IntPtr.Zero, out contextPointer);
-                if (hr < 0) { throw new InvalidOperationException("GetUIObjectOf failed: 0x" + hr.ToString("X8")); }
                 var context = (IContextMenu)Marshal.GetObjectForIUnknown(contextPointer);
                 menu = CreatePopupMenu();
                 if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
@@ -80,7 +96,37 @@ namespace ZLag {
                 return output.ToArray();
             } finally {
                 if (menu != IntPtr.Zero) { DestroyMenu(menu); }
+            }
+        }
+
+        private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string association) {
+            IntPtr associationKey = IntPtr.Zero;
+            IntPtr keysMemory = IntPtr.Zero;
+            IntPtr contextPointer = IntPtr.Zero;
+            try {
+                int hr = RegOpenKeyEx(HkeyClassesRoot, association, 0, KeyRead, out associationKey);
+                if (hr != 0) { throw new InvalidOperationException("RegOpenKeyEx failed for " + association + ": 0x" + hr.ToString("X8")); }
+                keysMemory = Marshal.AllocCoTaskMem(IntPtr.Size);
+                Marshal.WriteIntPtr(keysMemory, associationKey);
+
+                DEFCONTEXTMENU data = new DEFCONTEXTMENU();
+                data.hwnd = GetForegroundWindow();
+                data.pidlFolder = folderPidl;
+                data.psf = folderPointer;
+                data.cidl = 0;
+                data.apidl = IntPtr.Zero;
+                data.punkAssociationInfo = IntPtr.Zero;
+                data.cKeys = 1;
+                data.aKeys = keysMemory;
+
+                Guid iid = new Guid("000214F4-0000-0000-C000-000000000046");
+                hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
+                if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu failed: 0x" + hr.ToString("X8")); }
+                return ReadContextMenu(contextPointer);
+            } finally {
                 if (contextPointer != IntPtr.Zero) { Marshal.Release(contextPointer); }
+                if (keysMemory != IntPtr.Zero) { Marshal.FreeCoTaskMem(keysMemory); }
+                if (associationKey != IntPtr.Zero) { RegCloseKey(associationKey); }
             }
         }
 
@@ -89,8 +135,7 @@ namespace ZLag {
             try {
                 int hr = SHGetDesktopFolder(out desktopPointer);
                 if (hr < 0) { throw new InvalidOperationException("SHGetDesktopFolder failed: 0x" + hr.ToString("X8")); }
-                var desktop = (IShellFolder)Marshal.GetObjectForIUnknown(desktopPointer);
-                return Query(desktop);
+                return QueryBackground(desktopPointer, IntPtr.Zero, "DesktopBackground");
             } finally {
                 if (desktopPointer != IntPtr.Zero) { Marshal.Release(desktopPointer); }
             }
@@ -111,8 +156,7 @@ namespace ZLag {
                 Guid shellFolder = new Guid("000214E6-0000-0000-C000-000000000046");
                 hr = desktop.BindToObject(folderPidl, IntPtr.Zero, ref shellFolder, out folderPointer);
                 if (hr < 0) { throw new InvalidOperationException("BindToObject failed: 0x" + hr.ToString("X8")); }
-                var folder = (IShellFolder)Marshal.GetObjectForIUnknown(folderPointer);
-                return Query(folder);
+                return QueryBackground(folderPointer, folderPidl, @"Directory\Background");
             } finally {
                 if (folderPidl != IntPtr.Zero) { Marshal.FreeCoTaskMem(folderPidl); }
                 if (folderPointer != IntPtr.Zero) { Marshal.Release(folderPointer); }
