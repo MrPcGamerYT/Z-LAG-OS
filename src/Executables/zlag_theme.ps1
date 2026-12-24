@@ -102,7 +102,11 @@ $startMenu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
 $toolLink = Join-Path $startMenu 'Z LAG Dock.lnk'
 $undoLink = Join-Path $startMenu 'Remove Z LAG Dock.lnk'
 $taskName = 'Z-LAG Dock'
-$appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock'
+$appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock'   # older builds
+# Built into Control Panel, not listed as an app.
+$panelId = '{6F0B7C2E-3A44-4E0B-9C7D-5A1C0E8B2F31}'
+$panelClass = "HKLM:\SOFTWARE\Classes\CLSID\$panelId"
+$panelItem = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel\NameSpace\$panelId"
 
 # Start clean, so unticking an effect on a reinstall removes it.
 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -114,7 +118,7 @@ if (Test-Path -LiteralPath $tool) {
 }
 Remove-Item -LiteralPath $toolLink, $undoLink -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $toolDir -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $appKey -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $appKey, $panelClass, $panelItem -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath $ZLagKey -Name 'FxInstalled' -ErrorAction SilentlyContinue
 
 $toolArguments = @()
@@ -126,12 +130,6 @@ if ($toolArguments) {
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
         & (Join-Path $PSScriptRoot 'build_dock.ps1') -Output $tool
         Copy-Item -LiteralPath (Join-Path $assets 'zlogo.png') -Destination $toolDir -Force
-
-        $shell = New-Object -ComObject WScript.Shell
-        $link = $shell.CreateShortcut($toolLink)
-        $link.TargetPath = $tool
-        $link.Arguments = $toolArguments -join ' '
-        $link.Save()
 
         # Part of Windows from the user's point of view: it starts at every
         # sign-in for every user, without elevation and with no time limit.
@@ -154,22 +152,19 @@ if ($toolArguments) {
             '"%~dp0ZLagDock.exe" --restore',
             "reg delete `"$($shellIcons -replace '^HKLM:', 'HKLM')`" /v 3 /f >nul 2>&1",
             "reg delete `"$($shellIcons -replace '^HKLM:', 'HKLM')`" /v 4 /f >nul 2>&1",
-            ('del /f /q "' + $toolLink + '" "' + $undoLink + '" >nul 2>&1'),
-            'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ZLagDock" /f >nul 2>&1',
+            ('reg delete "' + ($panelClass -replace '^HKLM:', 'HKLM') + '" /f >nul 2>&1'),
+            ('reg delete "' + ($panelItem -replace '^HKLM:', 'HKLM') + '" /f >nul 2>&1'),
             'echo Z LAG Dock removed. The Windows taskbar is back.',
-            'pause')
-        $shortcut = $shell.CreateShortcut($undoLink)
-        $shortcut.TargetPath = $undo
-        $shortcut.Save()
+            'timeout /t 3 >nul 2>&1',
+            'cd /d "%SystemRoot%"',
+            'start "" /min cmd /c "ping -n 3 127.0.0.1 >nul & rd /s /q "%~dp0.""')
 
-        # Listed in Settings > Apps like any other app.
-        Set-ThemeValue $appKey 'DisplayName' 'Z LAG Dock' 'String'
-        Set-ThemeValue $appKey 'DisplayVersion' '6.0' 'String'
-        Set-ThemeValue $appKey 'Publisher' 'Z LAG' 'String'
-        Set-ThemeValue $appKey 'DisplayIcon' $tool 'String'
-        Set-ThemeValue $appKey 'UninstallString' ('"' + $undo + '"') 'String'
-        Set-ThemeValue $appKey 'NoModify' 1
-        Set-ThemeValue $appKey 'NoRepair' 1
+        Set-ThemeValue $panelClass '(default)' 'Z LAG Dock' 'String'
+        Set-ThemeValue $panelClass 'InfoTip' 'Taskbar, Start menu, notifications and File Explorer look' 'String'
+        Set-ThemeValue $panelClass 'System.ControlPanel.Category' '1' 'String'   # Appearance and Personalization
+        Set-ThemeValue "$panelClass\DefaultIcon" '(default)' "$tool,0" 'String'
+        Set-ThemeValue "$panelClass\Shell\Open\Command" '(default)' ('"' + $tool + '" --settings') 'String'
+        Set-ThemeValue $panelItem '(default)' 'Z LAG Dock' 'String'
         Set-ThemeValue $ZLagKey 'FxInstalled' 1
 
         Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue   # no sign-out needed

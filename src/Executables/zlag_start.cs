@@ -117,6 +117,9 @@ namespace ZLag
         [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wp, IntPtr lp);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
 
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        private static bool Held(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
+
         private readonly Proc proc;
         private readonly Action pressed;
         private IntPtr hook;
@@ -138,6 +141,12 @@ namespace ZLag
                 if (key.Extra != Ours)
                 {
                     bool down = wp.ToInt32() == 0x100 || wp.ToInt32() == 0x104;
+                    // Ctrl+Esc is the other way into the Windows 10 menu.
+                    if (down && key.Code == 0x1B && Held(0x11) && !Held(0x10) && !Held(0x12))
+                    {
+                        pressed();
+                        return new IntPtr(1);
+                    }
                     bool win = key.Code == 0x5B || key.Code == 0x5C;
                     if (down)
                     {
@@ -314,6 +323,13 @@ namespace ZLag
             Activate();
             search.Focus();
             Invalidate();
+        }
+
+        // Alt+F4 only closes the menu.
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+            base.OnFormClosing(e);
         }
 
         protected override void OnDeactivate(EventArgs e)

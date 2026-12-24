@@ -1,9 +1,10 @@
 // Z LAG Dock: our own taskbar replacement for Windows 10 and 11.
 //   --dock    floating neon dock with the Z start button; hides the Windows taskbar
 //   --glass   see-through File Explorer windows (violet title bar on Windows 11)
-//   --stop    ask the running copy to exit and put everything back
-//   --restore show the Windows taskbar again (if the dock was ever killed)
-// It restarts itself after a crash. Tray icons are in zlag_tray.cs, notification
+//   --settings the Control Panel page
+//   --stop     used by uninstall: exit and put everything back
+//   --restore  used by uninstall: show the Windows taskbar again
+// The Windows taskbar stays hidden until uninstall; after a crash the dock restarts. Tray icons are in zlag_tray.cs, notification
 // popups and history in zlag_notify.cs, the Windows 10 Start menu in zlag_start.cs.
 // Nothing is injected into other programs. Compiled on the PC by zlag_theme.ps1
 // with the .NET Framework that ships with Windows, so it must stay C# 5.
@@ -114,14 +115,26 @@ namespace ZLag
             Native.SHAppBarMessage(10, ref data);        // ABM_SETSTATE
         }
 
+        // Taskbars on the other monitors.
+        private static void Others(bool show)
+        {
+            IntPtr w = IntPtr.Zero;
+            while ((w = Native.FindWindowEx(IntPtr.Zero, w, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+            {
+                if (Native.IsWindowVisible(w) != show) { Native.ShowWindow(w, show ? 5 : 0); }
+            }
+        }
+
         public static void Hide()
         {
+            Others(false);
             IntPtr w = Window;
             if (w != IntPtr.Zero && Native.IsWindowVisible(w)) { SetAutoHide(true); Native.ShowWindow(w, 0); }
         }
 
         public static void Show()
         {
+            Others(true);
             IntPtr w = Window;
             if (w != IntPtr.Zero) { Native.ShowWindow(w, 5); SetAutoHide(false); }
         }
@@ -131,6 +144,8 @@ namespace ZLag
     {
         private readonly HashSet<IntPtr> changed = new HashSet<IntPtr>();
 
+        private readonly byte alpha = (byte)Settings.Get("glass", 226);
+
         public void Apply()
         {
             Native.EnumWindows(delegate(IntPtr w, IntPtr p)
@@ -138,7 +153,7 @@ namespace ZLag
                 if (!changed.Contains(w) && Native.IsWindowVisible(w) && Native.ClassOf(w) == "CabinetWClass")
                 {
                     Native.SetWindowLong(w, -20, Native.GetWindowLong(w, -20) | 0x80000);
-                    Native.SetLayeredWindowAttributes(w, 0, 226, 2);
+                    Native.SetLayeredWindowAttributes(w, 0, alpha, 2);
                     if (Environment.OSVersion.Version.Build >= 22000)
                     {
                         int caption = 0x0048101E, border = 0x00FF50A0;   // 0x00BBGGRR
@@ -198,13 +213,14 @@ namespace ZLag
         private readonly int taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
         private Bitmap logo;
         private string signature = "";
-        private int hover = -1, dockWidth, trayTicks;
+        private int hover = -1, dockWidth;
         private bool hidden, covered, menuOpen;
+        private readonly bool alwaysHide = Settings.Get("alwayshide", 0) == 1;
         private readonly System.Windows.Forms.Timer edge = new System.Windows.Forms.Timer();
 
         public Dock()
         {
-            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) { scale = g.DpiX / 96f; }
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) { scale = g.DpiX / 96f * Settings.Get("size", 100) / 100f; }
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -360,12 +376,12 @@ namespace ZLag
 
         private void Draw()
         {
-            int icon = S(40), gap = S(12), pad = S(12), height = S(62), lift = S(14), clockWidth = S(78), arrowWidth = S(24);
+            int icon = S(40), gap = S(12), pad = S(12), height = S(62), lift = S(14), clockWidth = S(78);
             int small = S(20), smallGap = S(8), statusWidth = S(46);
             List<TrayIcon> trayIcons = host != null ? host.Visible() : new List<TrayIcon>();
             int trayWidth = trayIcons.Count * (small + smallGap);
             dockWidth = pad * 2 + (apps.Count + 1) * (icon + gap) + S(14) + trayWidth + statusWidth + smallGap
-                        + arrowWidth + gap + clockWidth;
+                        + gap + clockWidth;
             int width = dockWidth + S(20), fullHeight = height + lift;
             Rectangle screen = Screen.PrimaryScreen.Bounds;
             int left = screen.Left + (screen.Width - width) / 2, windowTop = screen.Bottom - fullHeight - S(6);
@@ -441,14 +457,6 @@ namespace ZLag
                     }
                     x += statusWidth + smallGap;
 
-                    // Arrow (shows the Windows taskbar) and clock.
-                    Item arrow = AddSlot("arrow", new Rectangle(x, top, arrowWidth, icon));
-                    using (Pen pen = new Pen(hover == slots.Count - 1 ? Color.White : Color.FromArgb(190, 175, 255), 2.2f * scale))
-                    {
-                        int cx = arrow.Area.X + arrowWidth / 2, cy = arrow.Area.Y + icon / 2;
-                        g.DrawLines(pen, new Point[] { new Point(cx - S(6), cy + S(3)), new Point(cx, cy - S(3)), new Point(cx + S(6), cy + S(3)) });
-                    }
-                    x += arrowWidth + gap;
                     AddSlot("clock", new Rectangle(x, top, clockWidth, icon));
                     using (Font time = new Font("Segoe UI Semibold", 11f))
                     using (Font date = new Font("Segoe UI", 8f))
@@ -526,9 +534,10 @@ namespace ZLag
         }
 
         // ---- closing ----------------------------------------------------------
-        public void Release()
+        // Only uninstall (--stop) brings the Windows taskbar back.
+        public void Release(bool uninstalling)
         {
-            Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
+            if (uninstalling) { Taskbar.Show(); }
             if (host != null) { host.Dispose(); host = null; }
             if (notifications != null) { notifications.Dispose(); notifications = null; }
             UseOwnStart(false);
@@ -536,7 +545,9 @@ namespace ZLag
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            Release();   // sign-out, shutdown, Alt+F4
+            // Alt+F4 or a polite "end task" must not take the taskbar away.
+            if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing) { e.Cancel = true; }
+            else { Release(false); }   // sign-out, shutdown
             base.OnFormClosing(e);
         }
 
@@ -588,13 +599,6 @@ namespace ZLag
 
         public void Tick()
         {
-            if (trayTicks > 0)
-            {
-                // Windows taskbar is showing: wait until the pointer has left the bottom area.
-                if (Cursor.Position.Y < Screen.PrimaryScreen.Bounds.Bottom - S(320)) { trayTicks--; } else { trayTicks = 16; }
-                if (trayTicks > 0) { return; }
-                SetHidden(false);
-            }
             if (host != null) { host.Raise(); }
             if (notifications != null) { notifications.Tick(); }
             Taskbar.Hide();
@@ -602,7 +606,7 @@ namespace ZLag
             if (FullScreenApp()) { SetHidden(true); return; }
             // No screen space is reserved: a maximized app gets the whole screen and
             // the dock waits below it until the pointer reaches the bottom edge.
-            covered = MaximizedApp() && !Wanted();
+            covered = (alwaysHide || MaximizedApp()) && !Wanted();
             SetHidden(covered);
             if (covered) { return; }
             ReadWindows();
@@ -643,9 +647,6 @@ namespace ZLag
         }
 
         // Windows 11 already has a centred menu; Windows 10 gets ours.
-        private readonly string windowsStart = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Z-LAG\\start-windows.txt");
-
         private void UseOwnStart(bool own)
         {
             if (own && Environment.OSVersion.Version.Build < 22000 && start == null)
@@ -711,12 +712,6 @@ namespace ZLag
                 else { Focus(app.Windows[0]); }
             }
             else if (item.Kind == "status") { WinKey((byte)'A'); }
-            else if (item.Kind == "arrow")
-            {
-                trayTicks = 16;
-                SetHidden(true);
-                Taskbar.Show();
-            }
             else if (notifications != null) { notifications.ShowPanel(); }
         }
 
@@ -728,20 +723,7 @@ namespace ZLag
                 menu.Items.Add("Task Manager", null, delegate { Start("taskmgr.exe"); });
                 menu.Items.Add("Settings", null, delegate { Start("ms-settings:"); });
                 menu.Items.Add("File Explorer", null, delegate { Start("explorer.exe"); });
-                if (Environment.OSVersion.Version.Build < 22000)
-                {
-                    menu.Items.Add(start != null ? "Use Windows 10 Start menu" : "Use Z LAG Start menu", null, delegate
-                    {
-                        if (start != null)
-                        {
-                            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(windowsStart));
-                            File.WriteAllText(windowsStart, "");
-                            UseOwnStart(false);
-                        }
-                        else { File.Delete(windowsStart); UseOwnStart(true); }
-                    });
-                }
-                menu.Items.Add("Close Z LAG Dock", null, delegate { Application.ExitThread(); });
+                menu.Items.Add("Z LAG Dock settings", null, delegate { Process.Start(Application.ExecutablePath, "--settings"); });
             }
             else if (item.Kind == "app")
             {
@@ -765,13 +747,6 @@ namespace ZLag
                     });
                 }
             }
-            else if (item.Kind == "clock" && notifications != null && !notifications.Off)
-            {
-                menu.Items.Add(notifications.Restyle ? "Use Windows popups" : "Use Z LAG popups", null,
-                               delegate { notifications.Restyle = !notifications.Restyle; });
-                menu.Items.Add("Windows notification centre", null,
-                               delegate { WinKey(Environment.OSVersion.Version.Build >= 22000 ? (byte)'N' : (byte)'A'); });
-            }
             if (menu.Items.Count == 0) { return; }
             Native.SetForegroundWindow(Handle);
             menuOpen = true;
@@ -791,7 +766,7 @@ namespace ZLag
             Show();
             host = new TrayHost();
             notifications = new Notifications(scale);
-            UseOwnStart(!File.Exists(windowsStart));
+            UseOwnStart(true);
             Taskbar.Hide();
             edge.Interval = 100;
             edge.Tick += delegate { if (covered && hidden && Wanted()) { covered = false; SetHidden(false); } };
@@ -829,14 +804,12 @@ namespace ZLag
                     using (Process child = Process.Start(Application.ExecutablePath, string.Join(" ", args) + " --child"))
                     {
                         child.WaitForExit();
-                        if (child.ExitCode == 0) { return; }
+                        if (child.ExitCode == 2) { continue; }   // settings changed
                     }
-                    Taskbar.Show();
-                    Banners.Restore();
                     failures.RemoveAll(delegate(DateTime t) { return t < DateTime.Now.AddMinutes(-2); });
                     failures.Add(DateTime.Now);
-                    if (failures.Count > 4) { return; }   // keep the normal taskbar instead
-                    Thread.Sleep(1500);
+                    // Keep trying, more slowly if it keeps failing.
+                    stop.WaitOne(failures.Count > 4 ? 30000 : 1500);
                 }
             }
         }
@@ -845,6 +818,18 @@ namespace ZLag
         {
             List<string> options = new List<string>(args);
             if (options.Contains("--restore")) { Taskbar.Show(); Banners.Restore(); return; }
+            if (options.Contains("--settings"))
+            {
+                bool only;
+                using (new Mutex(true, "Local\\ZLagDockSettings", out only))
+                {
+                    if (!only) { return; }
+                    Native.SetProcessDPIAware();
+                    Application.EnableVisualStyles();
+                    Application.Run(new SettingsForm());
+                }
+                return;
+            }
             using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\ZLagDockStop"))
             {
                 if (options.Contains("--stop")) { stop.Set(); return; }
@@ -861,13 +846,15 @@ namespace ZLag
                     Dock dock = options.Contains("--dock") ? new Dock() : null;
                     System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
                     timer.Interval = 500;
+                    DateTime settings = Settings.Stamp;
                     timer.Tick += delegate
                     {
                         if (stop.WaitOne(0)) { Application.ExitThread(); return; }
+                        if (Settings.Stamp != settings) { Environment.ExitCode = 2; Application.ExitThread(); return; }
                         if (dock != null) { dock.Tick(); }
                         if (glass != null) { glass.Apply(); }
                     };
-                    // Never leave the PC without a taskbar.
+                    // A failing dock exits and the supervisor starts a fresh one.
                     Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { Log(e.Exception); Environment.ExitCode = 1; Application.ExitThread(); };
                     try
                     {
@@ -878,7 +865,7 @@ namespace ZLag
                     catch (Exception e) { Log(e); Environment.ExitCode = 1; }
                     finally
                     {
-                        if (dock != null) { dock.Release(); }
+                        if (dock != null) { dock.Release(stop.WaitOne(0)); }
                         if (glass != null) { glass.Restore(); }
                     }
                 }

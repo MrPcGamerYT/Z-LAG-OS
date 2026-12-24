@@ -147,15 +147,15 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 | Z LAG Dock | ticked | Floating neon dock instead of the taskbar: Z start button, pinned and running apps, app tray icons, network/volume/battery, clock, neon notification popups and history. |
 | Neon File Explorer | ticked | Neon folder icons, see-through windows, violet title bar. The window is translucent, not blurred. |
 
-- It behaves like a built-in feature: starts at every sign-in, restarts itself if it crashes, and is listed in Settings > Apps.
-- On Windows 10, the Z button and the Windows key open our centred Windows 11 style Start menu ([source](src/Executables/zlag_start.cs)): search, pinned apps, all apps, recent files and power. Windows shortcuts like Win+E still work. Right-click the Z to go back to the Windows 10 menu.
-- Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar; right-click it to go back to Windows popups.
+- It is built into Windows rather than listed as an app: no Start menu or Settings > Apps entry. It starts at every sign-in and restarts itself if it crashes.
+- Its settings are in **Control Panel > Appearance and Personalization > Z LAG Dock** ([source](src/Executables/zlag_settings.cs)): size, auto-hide, File Explorer see-through, popup time, and Uninstall.
+- The Windows taskbar, popups and Windows 10 Start menu do not come back while it is installed, on any monitor. Uninstalling restores them.
+- On Windows 10, the Z button and the Windows key open our centred Windows 11 style Start menu ([source](src/Executables/zlag_start.cs)): search, pinned apps, all apps, recent files and power. Windows shortcuts like Win+E still work.
+- Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar.
 - Calls, alarms, reminders from the Clock app, Windows system questions and security alerts keep the Windows popup, because their buttons are needed. A click on our card opens the app, not the exact message. If a Windows update ever makes notifications unreadable to the dock, Windows popups are switched back on.
 - Maximized apps use the whole screen: the dock slides away, and returns when you push the pointer to the bottom edge.
 - It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
-- The arrow shows the normal Windows taskbar until you move away. Unread badges and jump lists are only there.
 - Right-click an app to pin, unpin or close it. The dock is on the main monitor only.
-- Remove it from Settings > Apps, or with **Remove Z LAG Dock** in the Start menu. This also brings back the normal folder icons.
 
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 

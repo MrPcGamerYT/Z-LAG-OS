@@ -365,7 +365,7 @@ namespace ZLag
         {
             Toast = toast;
             this.scale = scale;
-            remaining = toast.Stays ? int.MaxValue : 14;
+            remaining = toast.Stays ? int.MaxValue : Settings.Get("popup", 7) * 2;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -575,19 +575,7 @@ namespace ZLag
         // Chosen in the installer: then there is nothing to show or restyle.
         public readonly bool Off = object.Equals(Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Z-LAG-OS", "DisableNotifications", 0), 1);
 
-        // The user can go back to Windows' popups from the clock menu.
-        public bool Restyle
-        {
-            get { return !Off && !File.Exists(Path.Combine(folder, "notify-windows.txt")); }
-            set
-            {
-                Directory.CreateDirectory(folder);
-                string file = Path.Combine(folder, "notify-windows.txt");
-                if (value) { File.Delete(file); }
-                else { File.WriteAllText(file, ""); CloseAll(); Banners.Restore(); ours.Clear(); }
-                stamp = 0;
-            }
-        }
+        private bool Restyle { get { return !Off; } }
 
         public List<Toast> History()
         {
