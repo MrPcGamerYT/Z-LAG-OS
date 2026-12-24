@@ -31,6 +31,8 @@ if (Test-ZLagChoice 'DefenderRemoved') {
     }
     Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'SecurityHealth' -ErrorAction SilentlyContinue
     Stop-Process -Name 'SecurityHealthSystray', 'SecHealthUI' -Force -ErrorAction SilentlyContinue
+    # Again at the end, in case a later step or update brought anything back.
+    & (Join-Path $PSScriptRoot 'remove_defender_traces.ps1')
     $hiddenPages += 'windowsdefender'
 }
 
@@ -142,6 +144,13 @@ if (Test-ZLagChoice 'DesktopPc') {
 }
 if (Test-Path "$env:SystemRoot\Resources\Themes\ZLAG-Neon.theme") { $report.Add('[PASS] Z LAG Neon theme installed') }
 else { $report.Add('[CHECK] Z LAG Neon theme was not installed') }
+$dotnet = Get-ChildItem "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" -ErrorAction SilentlyContinue
+foreach ($runtime in @(@('Visual C++ 2015-2022', (Test-Path "$env:SystemRoot\System32\vcruntime140.dll")),
+                       @('DirectX June 2010', (Test-Path "$env:SystemRoot\System32\d3dx9_43.dll")),
+                       @('.NET Desktop Runtime 10', [bool]$dotnet))) {
+    $state = if ($runtime[1]) { 'PASS' } else { 'CHECK' }
+    $report.Add("[$state] $($runtime[0])")
+}
 foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Neon File Explorer'))) {
     if (Test-ZLagChoice $effect[0]) {
         $state = 'CHECK'

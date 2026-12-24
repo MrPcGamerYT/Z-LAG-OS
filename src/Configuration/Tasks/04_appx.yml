@@ -61,7 +61,16 @@ actions:
           'Microsoft.WindowsCalculator',
           'Microsoft.ScreenSketch',
           'Microsoft.Windows.Photos',
-          'Microsoft.Windows.DevHome'
+          'Microsoft.Windows.DevHome',
+          'Microsoft.Paint',
+          'Microsoft.Office.OneNote',
+          'Microsoft.OneConnect',
+          'Microsoft.Messaging',
+          'Microsoft.Print3D',
+          'Microsoft.Wallet',
+          'Microsoft.MicrosoftJournal',
+          'Microsoft.M365Companions',
+          'Microsoft.Windows.Ai.Copilot.Provider'
         )
   # Clear AppX caches
   - !writeStatus: {status: 'Clearing AppX caches'}
@@ -80,9 +89,9 @@ actions:
       exeDir: true
       command: '.\protect_gpu_apps.ps1'
 
-  - !writeStatus: {status: 'Installing utilities'}
+  - !writeStatus: {status: 'Installing Visual C++, DirectX and .NET runtimes'}
   - !powerShell:
-    command: '.\software.ps1'
+    command: '.\install_runtimes.ps1'
     exeDir: true
     wait: true
     weight: 150

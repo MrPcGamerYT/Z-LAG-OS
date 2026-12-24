@@ -36,7 +36,7 @@ jobs:
           cp tests/vm/install.bat tests/vm/run.ps1 tests/vm/sync.ps1 "$dir/oem/"
           cp -r src tests "$dir/oem/repo/"
           keep='none pc-laptop defender-keep bluetooth-keep wifi-keep store-keep ms-keep printing-keep updates-on notifications-keep fx-taskbar fx-explorer'
-          remove='none pc-desktop defender-keep bluetooth-disable wifi-disable store-disable ms-remove printing-remove updates-off notifications-off restore-off rename-pc fx-taskbar fx-explorer'
+          remove='none pc-desktop defender-disable bluetooth-disable wifi-disable store-disable ms-remove printing-remove updates-off notifications-off restore-off rename-pc fx-taskbar fx-explorer'
           if [ '${{ matrix.choices }}' = keep ]; then echo "$keep" > "$dir/oem/options.txt"; else echo "$remove" > "$dir/oem/options.txt"; fi
           echo "VM_DIR=$dir" >> "$GITHUB_ENV"
           docker run -d --name windows --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN \

@@ -39,6 +39,7 @@ $KeepApps = @(
     'Microsoft.WindowsAppRuntime',      # Windows App SDK runtime (WinUI3 apps)
     'Microsoft.WindowsAppSDK',
     'Microsoft.DesktopAppInstaller',    # App Installer / winget
+    'Microsoft.GamingServices',         # never removed, whatever was picked
     'Microsoft.SecHealthUI',            # Windows Security UI
     'Microsoft.Windows.SecHealthUI',
     'Microsoft.AAD.BrokerPlugin',       # sign-in broker (apps hang without it)

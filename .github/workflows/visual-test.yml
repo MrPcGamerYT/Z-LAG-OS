@@ -13,6 +13,7 @@ on:
       - src/Executables/zlag_settings.cs
       - src/Executables/dock_policy.ps1
       - src/Executables/build_dock.ps1
+      - src/Executables/install_runtimes.ps1
 permissions:
   contents: read
   checks: write
@@ -40,3 +41,16 @@ jobs:
         with:
           name: screenshots-${{ matrix.os }}
           path: visual-output/
+
+  runtimes:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and install the runtimes
+        shell: powershell
+        run: |
+          $out = ./src/Executables/install_runtimes.ps1
+          $out | ForEach-Object { Write-Host "::notice title=runtime::$_" }
+          if ($out -match 'FAILED') { Write-Host "::error::$($out -match 'FAILED')"; exit 1 }
+          if (-not (Test-Path "$env:SystemRoot\System32\d3dx9_43.dll")) { Write-Host '::error::DirectX missing'; exit 1 }

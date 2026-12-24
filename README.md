@@ -262,7 +262,7 @@ See [Setup Options](#-setup-options).
 - **Networking core** — TCP/IP, DHCP, DNS cache, firewall; Wi-Fi/Bluetooth kept unless you opt out
 - **Your software and Gaming Services** — startup entries, installed Office, Hyper-V, WSL, Xbox and Gaming Services
 - **Boot-critical services** — anything with Start ≤ 1 is never touched; the OS always boots cleanly
-- **VC++ Runtimes 2015+, DirectX Jun2010, .NET Framework** — installed/kept for game compatibility
+- **Visual C++ 2015-2022 (x86/x64), DirectX June 2010, .NET Desktop Runtime 10** — downloaded from Microsoft, signature-checked and installed; .NET Framework is kept
 
 ---
 

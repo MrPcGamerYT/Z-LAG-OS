@@ -30,3 +30,8 @@ actions:
   # Remove the Windows Security app so no Start menu entry is left behind.
   - !appx: {operation: remove, name: '*Microsoft.SecHealthUI*', type: family}
   - !appx: {operation: remove, name: '*Microsoft.Windows.SecHealthUI*', type: family}
+  - !writeStatus: {status: 'Removing every trace of Defender'}
+  - !powerShell:
+      wait: true
+      exeDir: true
+      command: '.\remove_defender_traces.ps1'

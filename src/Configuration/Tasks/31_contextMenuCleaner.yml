@@ -105,9 +105,6 @@ actions:
   - !registryValue: {path: 'HKCR\Application\shellex\ContextMenuHandlers\{1d27f844-3a1f-4410-85ac-146d78461dae}', operation: delete}
   - !registryValue: {path: 'HKCR\*\shellex\ContextMenuHandlers\Troubleshoot', operation: delete}
 
-  # ========== REMOVE "SCAN WITH WINDOWS DEFENDER" ==========
-  - !registryValue: {path: 'HKCR\*\shellex\ContextMenuHandlers\{8369AB20-56C9-11D0-94E8-00AA0059CE02}', operation: delete}
-
   # ========== REMOVE "EDIT WITH PAINT 3D" ==========
   - !registryValue: {path: 'HKCR\SystemFileAssociations\image\shell\3D Edit', operation: delete}
   - !registryValue: {path: 'HKCR\pngfile\shell\3D Edit', operation: delete}
