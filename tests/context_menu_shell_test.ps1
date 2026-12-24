@@ -11,6 +11,18 @@ $classic = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\
 New-Item -Path $classic -Force -ErrorAction Stop | Out-Null
 Set-ItemProperty -Path $classic -Name '(default)' -Value '' -Type String -Force -ErrorAction Stop
 
+# Compare the custom registration with the Shell's own CommandStore verbs. This
+# is diagnostic output only; it does not alter any registration.
+$commandStoreRoot = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell'
+Get-ChildItem -LiteralPath $commandStoreRoot -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSChildName -like 'Windows.*' } |
+    Select-Object -First 20 |
+    ForEach-Object {
+        $properties = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+        $default = $properties.PSObject.Properties['(default)']
+        Write-Host ("COMMANDSTORE name={0} default={1} muiverb={2} model={3} implied={4}" -f $_.PSChildName, $(if ($default) { $default.Value } else { '' }), $properties.MUIVerb, $properties.MultiSelectModel, $properties.ImpliedSelectionModel)
+    }
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -89,9 +101,9 @@ namespace ZLag {
         private static void NotifyMenu(IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3) {
             const uint WmInitMenuPopup = 0x0117;
             IntPtr result = IntPtr.Zero;
-            // WM_INITMENUPOPUP: LOWORD = item position, HIWORD = 1 for a
-            // context menu (0 is reserved for a system menu).
-            IntPtr lParam = new IntPtr((1 << 16) | position);
+            // WM_INITMENUPOPUP: LOWORD = item position; HIWORD = 0 for a
+            // context menu (1 indicates the window/system menu).
+            IntPtr lParam = new IntPtr(position);
             if (context3 != null) {
                 int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, lParam, ref result);
                 Console.WriteLine("DEBUG notify3 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
