@@ -772,7 +772,7 @@ namespace ZLag
             UseOwnStart(true);
             Taskbar.Hide();
             edge.Interval = 100;
-            edge.Tick += delegate { if (covered && hidden && Wanted()) { covered = false; SetHidden(false); } };
+            edge.Tick += delegate { Taskbar.Hide(); if (covered && hidden && Wanted()) { covered = false; SetHidden(false); } };
             edge.Start();
             Tick();
         }

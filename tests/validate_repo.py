@@ -816,6 +816,9 @@ def validate_marker_key_preserved() -> None:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
         names = set(re.findall(r"(?m)^\s*(\$\w+)\s*=\s*['\"]HKLM:\\SOFTWARE\\Z-LAG-OS['\"]", text))
         names.add("'HKLM:\\SOFTWARE\\Z-LAG-OS'")
+        # "net session" needs the Server service, which this playbook disables.
+        if re.search(r"(?m)^[^#\n]*\bnet session\b", text):
+            fail(f"{path.name}: 'net session' is not a usable administrator check here")
         for line in text.splitlines():
             # Helpers receive any key, including the marker key: always guard them.
             if re.match(r"\s*New-Item -(?:Literal)?Path \$Path -Force", line):

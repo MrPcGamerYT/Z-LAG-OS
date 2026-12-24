@@ -146,7 +146,7 @@ if ($toolArguments) {
         $undo = Join-Path $toolDir 'Remove Z LAG Dock.cmd'
         Set-Content -LiteralPath $undo -Encoding Ascii -Value @(
             '@echo off',
-            'net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath ''%~f0''" & exit /b)',
+            'fltmc >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath ''%~f0''" & exit /b)',
             ('schtasks /delete /tn "' + $taskName + '" /f >nul 2>&1'),
             '"%~dp0ZLagDock.exe" --stop',
             'timeout /t 2 /nobreak >nul',
