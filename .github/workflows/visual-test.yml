@@ -69,11 +69,15 @@ jobs:
           $commandKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost'
           $parentKey = 'HKLM\SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox'
           $commandProperty = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost\command' -ErrorAction SilentlyContinue | Out-String
+          $builtinKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\Windows.notepad'
           $registryDiagnostics = @(
               "HOST64=$([Environment]::Is64BitProcess)",
+              "INSTALLER64=$(& $windowsPowerShell -NoLogo -NoProfile -Command '[Environment]::Is64BitProcess')",
+              "BUILTIN64=$(& reg query $builtinKey /s /reg:64 2>&1 | Out-String)",
+              "BUILTIN32=$(& reg query $builtinKey /s /reg:32 2>&1 | Out-String)",
               "COMMANDPROPERTY=$commandProperty",
               "COMMAND64=$(& reg query $commandKey /reg:64 2>&1 | Out-String)",
-              "COMMANDDEFAULT=$(& reg query ($commandKey + '\command') /v '' /reg:64 2>&1 | Out-String)",
+              "COMMANDDEFAULT=$(& reg query ($commandKey + '\command') /ve /reg:64 2>&1 | Out-String)",
               "COMMAND32=$(& reg query $commandKey /reg:32 2>&1 | Out-String)",
               "PARENT64=$(& reg query $parentKey /reg:64 2>&1 | Out-String)",
               "PARENT32=$(& reg query $parentKey /reg:32 2>&1 | Out-String)"
