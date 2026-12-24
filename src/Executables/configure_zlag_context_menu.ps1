@@ -313,11 +313,11 @@ function Assert-ZLagMenuRegistration {
     if (-not $menuRoot.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
         throw 'Only HKLM registry paths are supported: ' + $menuRoot
     }
-    $menuKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($menuRoot.Substring(6), $false)
-    if ($null -eq $menuKey) { throw 'Registry key could not be opened: ' + $menuRoot }
+    $menuRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($menuRoot.Substring(6), $false)
+    if ($null -eq $menuRegistryKey) { throw 'Registry key could not be opened: ' + $menuRoot }
     try {
-        if ($menuKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
-    } finally { $menuKey.Close() }
+        if ($menuRegistryKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
+    } finally { $menuRegistryKey.Close() }
 
     foreach ($entry in $Entries) {
         $entryRoot = Join-Path $commandStore $entry.Id
