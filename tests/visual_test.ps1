@@ -87,15 +87,25 @@ $dir = Join-Path $env:ProgramFiles 'Z LAG\Dock'
 $autoStarted = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
 if (-not $autoStarted) { Get-DockTask | Start-ScheduledTask; Start-Sleep -Seconds 8 }
 (New-Object -ComObject Shell.Application).MinimizeAll()
-Start-Sleep -Seconds 5
+# Explorer can recreate its taskbar while the dock is starting. Allow that
+# asynchronous hand-over to finish, but still require the final state hidden.
+$taskbarTrace = @()
+for ($i = 0; $i -lt 20; $i++) {
+    $visible = Test-TaskbarVisible
+    $taskbarTrace += $visible
+    if (-not $visible) { break }
+    Start-Sleep -Milliseconds 500
+}
+Start-Sleep -Seconds 2
 Save-Screen 'desktop'
 $task = [bool](Get-DockTask)
 $running = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
 $hidden = -not (Test-TaskbarVisible)
+$taskbarTrace += "finalHidden=$hidden"
 $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name)
 $inPanel = $names -contains 'Z LAG Dock'
 $version = if (Test-Path "$dir\ZLagDock.exe") { (Get-Item "$dir\ZLagDock.exe").VersionInfo.FileVersion }
-Write-Host "::notice title=info4::task=$task startedBySetup=$autoStarted running=$running taskbarHidden=$hidden inControlPanel=$inPanel version=$version"
+Write-Host "::notice title=info4::task=$task startedBySetup=$autoStarted running=$running taskbarHidden=$hidden inControlPanel=$inPanel version=$version taskbarTrace=$($taskbarTrace -join ',')"
 $ok = $task -and $autoStarted -and $running -and $hidden -and $inPanel
 # Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
 # edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
