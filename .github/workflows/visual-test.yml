@@ -66,7 +66,17 @@ jobs:
           $code = $LASTEXITCODE
           $marker = Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String
           $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
-          $text = "EXIT=$code`n$output`nMARKER=$marker`nLOG=$log"
+          $commandKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost'
+          $parentKey = 'HKLM\SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox'
+          $registryDiagnostics = @(
+              "HOST64=$([Environment]::Is64BitProcess)",
+              "COMMAND64=$(& reg query $commandKey /reg:64 2>&1 | Out-String)",
+              "COMMAND32=$(& reg query $commandKey /reg:32 2>&1 | Out-String)",
+              "PARENT64=$(& reg query $parentKey /reg:64 2>&1 | Out-String)",
+              "PARENT32=$(& reg query $parentKey /reg:32 2>&1 | Out-String)"
+          )
+          $registryText = $registryDiagnostics -join [Environment]::NewLine
+          $text = "EXIT=$code`n$output`nMARKER=$marker`nLOG=$log`nREGISTRY=$registryText"
           Write-Host $text
           $body = @{
             name = "context-menu-installer|$env:GITHUB_RUN_ID|$env:GITHUB_RUN_ATTEMPT"
