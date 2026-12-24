@@ -91,6 +91,14 @@ if ($snapshot) {
     }
 }
 
+# Windows can switch the update services back on while the playbook is running.
+if (Test-ZLagChoice 'DisableUpdates') {
+    foreach ($name in $ZLagFeatureServices['DisableUpdates']) {
+        Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+        Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name Start -Value 4 -ErrorAction SilentlyContinue
+    }
+}
+
 # ---------------- 5. Verify and report ----------------
 $report = New-Object 'System.Collections.Generic.List[string]'
 $report.Add('Z LAG OS - Setup Report  (' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ')')
@@ -126,6 +134,9 @@ function Add-ZLagResult {
 
 Add-ZLagResult 'Windows Defender' 'DefenderRemoved' {
     (Test-ZLagServicesDisabled @('WinDefend')) -and -not (Get-AppxPackage -AllUsers -Name '*SecHealthUI*' -ErrorAction SilentlyContinue)
+}
+if ((Test-ZLagChoice 'DefenderRemoved') -and (Get-MpComputerStatus -ErrorAction SilentlyContinue).IsTamperProtected) {
+    $report.Add('        Tamper Protection is ON, so Windows blocked turning Defender off. Turn it off, then run the playbook again.')
 }
 Add-ZLagResult 'Bluetooth' 'DisableBluetooth' { Test-ZLagServicesDisabled @('bthserv') }
 Add-ZLagResult 'Wi-Fi' 'DisableWifi' { Test-ZLagServicesDisabled @('WlanSvc') }

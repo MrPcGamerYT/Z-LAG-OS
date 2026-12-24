@@ -46,6 +46,11 @@ function Snapshot([string]$Label) {
 if ($stage -eq 1) {
     Start-Sleep -Seconds 90
     Snapshot 'before'
+    # Baseline: which of these errors does untouched Windows already log?
+    Check 'serviceFailuresBefore' {
+        $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7000, 7001, 7023, 7031, 7034; StartTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } -ErrorAction SilentlyContinue
+        if ($e) { ($e | ForEach-Object { ($_.Message -split '\r?\n')[0] } | Sort-Object -Unique | Select-Object -First 15) -join ' | ' } else { 'none' }
+    }
     Get-Service | Select-Object Name, Status, StartType | Export-Csv "$results\services-before.csv" -NoTypeInformation
     try {
         Add-MpPreference -ExclusionPath $home_ -ErrorAction Stop
