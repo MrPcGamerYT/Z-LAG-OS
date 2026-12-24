@@ -89,7 +89,9 @@ namespace ZLag {
         private static void NotifyMenu(IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3) {
             const uint WmInitMenuPopup = 0x0117;
             IntPtr result = IntPtr.Zero;
-            IntPtr lParam = new IntPtr(position); // LOWORD(position), HIWORD(window-menu flag) = 0.
+            // WM_INITMENUPOPUP: LOWORD = item position, HIWORD = 1 for a
+            // context menu (0 is reserved for a system menu).
+            IntPtr lParam = new IntPtr((1 << 16) | position);
             if (context3 != null) {
                 int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, lParam, ref result);
                 Console.WriteLine("DEBUG notify3 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
@@ -161,14 +163,36 @@ namespace ZLag {
 
         private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string association) {
             IntPtr contextPointer = IntPtr.Zero;
+            IntPtr associationKey = IntPtr.Zero;
+            IntPtr keysPointer = IntPtr.Zero;
             try {
-                var folder = (IShellFolder)Marshal.GetObjectForIUnknown(folderPointer);
-                Guid iid = new Guid("000214E4-0000-0000-C000-000000000046");
-                int hr = folder.CreateViewObject(GetForegroundWindow(), ref iid, out contextPointer);
-                if (hr < 0) { throw new InvalidOperationException("CreateViewObject(" + association + ") failed: 0x" + hr.ToString("X8")); }
+                // A background menu is associated with its class key, not merely
+                // with the folder object. Supplying that key is what makes the
+                // default Shell composite load Directory\\Background/DesktopBackground.
+                int keyResult = RegOpenKeyEx(HkeyClassesRoot, association, 0, KeyRead, out associationKey);
+                if (keyResult != 0) { throw new InvalidOperationException("RegOpenKeyEx(" + association + ") failed: " + keyResult); }
+                keysPointer = Marshal.AllocCoTaskMem(IntPtr.Size);
+                Marshal.WriteIntPtr(keysPointer, associationKey);
+
+                // Build the same default composite used by Shell hosts. A plain
+                // CreateViewObject does not provide all registry-verb routing.
+                DEFCONTEXTMENU data = new DEFCONTEXTMENU();
+                data.hwnd = GetForegroundWindow();
+                data.pidlFolder = folderPidl;
+                data.psf = folderPointer;
+                data.cidl = 0;
+                data.apidl = IntPtr.Zero;
+                data.punkAssociationInfo = IntPtr.Zero;
+                data.cKeys = 1;
+                data.aKeys = keysPointer;
+                Guid iid = new Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719");
+                int hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
+                if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu(" + association + ") failed: 0x" + hr.ToString("X8")); }
                 return ReadContextMenu(contextPointer);
             } finally {
                 if (contextPointer != IntPtr.Zero) { Marshal.Release(contextPointer); }
+                if (keysPointer != IntPtr.Zero) { Marshal.FreeCoTaskMem(keysPointer); }
+                if (associationKey != IntPtr.Zero) { RegCloseKey(associationKey); }
             }
         }
 
