@@ -48,6 +48,22 @@ function Set-ZLagRuntimeAccess {
     return ($inheritExit -eq 0 -and $resetExit -eq 0 -and $grantExit -eq 0)
 }
 
+function Open-ZLagRegistryKey {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [switch]$Create,
+        [switch]$Writable
+    )
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $Path
+    }
+    $subkeyName = $Path.Substring(6)
+    $root = [Microsoft.Win32.Registry]::LocalMachine
+    $key = if ($Create) { $root.CreateSubKey($subkeyName) } else { $root.OpenSubKey($subkeyName, $Writable.IsPresent) }
+    if ($null -eq $key) { throw 'Registry key could not be opened: ' + $Path }
+    return $key
+}
+
 function Set-ZLagRegistryValue {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -58,8 +74,6 @@ function Set-ZLagRegistryValue {
 
     # Use the registry API directly: provider error suppression could otherwise
     # leave a success marker behind after a failed menu write.
-    $match = [regex]::Match($Path, '^HKLM:\\(.+)$')
-    if (-not $match.Success) { throw 'Only HKLM registry paths are supported: ' + $Path }
     $kind = [Microsoft.Win32.RegistryValueKind]$Type
     $expected = $Value
     if ($Name -eq '' -and $Type -ne 'DWord') {
@@ -69,8 +83,7 @@ function Set-ZLagRegistryValue {
 
     $key = $null
     try {
-        $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($match.Groups[1].Value)
-        if ($null -eq $key) { throw 'CreateSubKey returned null' }
+        $key = Open-ZLagRegistryKey -Path $Path -Create
         $key.SetValue($Name, $expected, $kind)
         $actualKind = $key.GetValueKind($Name)
         if ($actualKind -ne $kind) { throw 'registry type read-back was ' + $actualKind }
@@ -89,21 +102,17 @@ function Set-ZLagRegistryValue {
 
 function Get-ZLagRegistryDefault {
     param([Parameter(Mandatory = $true)][string]$Path)
-    $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+    $key = Open-ZLagRegistryKey -Path $Path
     try { return $key.GetValue('') } finally { $key.Close() }
 }
 
 function Remove-ZLagRegistryDefault {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
-    $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+    $key = Open-ZLagRegistryKey -Path $Path -Writable
     try {
-        $writable = $key.OpenSubKey('', $true)
-        if ($null -eq $writable) { throw 'Could not open registry key for writing: ' + $Path }
-        try {
-            $writable.DeleteValue('', $false)
-            if ($writable.GetValueNames() -contains '') { throw 'default value still exists' }
-        } finally { $writable.Close() }
+        $key.DeleteValue('', $false)
+        if ($key.GetValueNames() -contains '') { throw 'default value still exists' }
     } finally { $key.Close() }
 }
 
@@ -304,7 +313,7 @@ function Assert-ZLagMenuRegistration {
     $properties = Get-ItemProperty -LiteralPath $menuRoot -ErrorAction Stop
     if ($properties.MUIVerb -ne 'Z LAG TOOLBOX') { throw 'wrong menu label: ' + $menuRoot }
     if ($properties.SubCommands -ne $ExpectedSubCommands) { throw 'wrong SubCommands value: ' + $menuRoot }
-    $menuKey = Get-Item -LiteralPath $menuRoot -ErrorAction Stop
+    $menuKey = Open-ZLagRegistryKey -Path $menuRoot
     try {
         if ($menuKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
     } finally { $menuKey.Close() }
