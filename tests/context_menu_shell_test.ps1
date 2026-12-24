@@ -87,7 +87,7 @@ namespace ZLag {
         private static extern int GetMenuString(IntPtr menu, uint id, StringBuilder text, int capacity, uint flags);
 
         private static void NotifyMenu(IntPtr menu, IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3) {
-            const uint WmInitMenuPopup = 0x0307;
+            const uint WmInitMenuPopup = 0x0117;
             IntPtr result = IntPtr.Zero;
             if (context3 != null) {
                 int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, new IntPtr(position), ref result);
