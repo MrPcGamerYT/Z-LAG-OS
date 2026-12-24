@@ -69,6 +69,8 @@ $visibility = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer
 if ($hiddenPages.Count -gt 0) {
     Set-ZLagValue $visibility 'SettingsPageVisibility' ('hide:' + ($hiddenPages -join ';')) 'String'
 }
+# The dock replaces the taskbar and Start settings; added after the list above.
+if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice 'FxTaskbar')) { & (Join-Path $PSScriptRoot 'dock_policy.ps1') }
 
 # ---------------- 4. Keep guard: nothing the user kept may stay disabled ----------------
 $repaired = @()

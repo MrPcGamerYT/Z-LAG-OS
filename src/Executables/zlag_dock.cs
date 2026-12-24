@@ -216,6 +216,7 @@ namespace ZLag
         private int hover = -1, dockWidth;
         private bool hidden, covered, menuOpen;
         private readonly bool alwaysHide = Settings.Get("alwayshide", 0) == 1;
+        private readonly bool showTray = Settings.Get("showtray", 1) == 1, showStatus = Settings.Get("showstatus", 1) == 1;
         private readonly System.Windows.Forms.Timer edge = new System.Windows.Forms.Timer();
 
         public Dock()
@@ -377,8 +378,8 @@ namespace ZLag
         private void Draw()
         {
             int icon = S(40), gap = S(12), pad = S(12), height = S(62), lift = S(14), clockWidth = S(78);
-            int small = S(20), smallGap = S(8), statusWidth = S(46);
-            List<TrayIcon> trayIcons = host != null ? host.Visible() : new List<TrayIcon>();
+            int small = S(20), smallGap = S(8), statusWidth = showStatus ? S(46) : 0;
+            List<TrayIcon> trayIcons = host != null && showTray ? host.Visible() : new List<TrayIcon>();
             int trayWidth = trayIcons.Count * (small + smallGap);
             dockWidth = pad * 2 + (apps.Count + 1) * (icon + gap) + S(14) + trayWidth + statusWidth + smallGap
                         + gap + clockWidth;
@@ -447,16 +448,18 @@ namespace ZLag
                     }
 
                     // Network, volume and battery: opens quick settings, wheel changes volume.
-                    Item status = AddSlot("status", new Rectangle(x, top, statusWidth, icon));
-                    using (Font glyphs = new Font("Segoe MDL2 Assets", 10.5f))
-                    using (StringFormat middle = new StringFormat())
+                    if (showStatus)
                     {
-                        middle.Alignment = StringAlignment.Center;
-                        middle.LineAlignment = StringAlignment.Center;
-                        g.DrawString(StatusGlyphs(), glyphs, hover == slots.Count - 1 ? Brushes.White : Brushes.Gainsboro, status.Area, middle);
+                        Item status = AddSlot("status", new Rectangle(x, top, statusWidth, icon));
+                        using (Font glyphs = new Font("Segoe MDL2 Assets", 10.5f))
+                        using (StringFormat middle = new StringFormat())
+                        {
+                            middle.Alignment = StringAlignment.Center;
+                            middle.LineAlignment = StringAlignment.Center;
+                            g.DrawString(StatusGlyphs(), glyphs, hover == slots.Count - 1 ? Brushes.White : Brushes.Gainsboro, status.Area, middle);
+                        }
+                        x += statusWidth + smallGap;
                     }
-                    x += statusWidth + smallGap;
-
                     AddSlot("clock", new Rectangle(x, top, clockWidth, icon));
                     using (Font time = new Font("Segoe UI Semibold", 11f))
                     using (Font date = new Font("Segoe UI", 8f))

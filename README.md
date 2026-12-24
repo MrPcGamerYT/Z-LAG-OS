@@ -148,7 +148,8 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 | Neon File Explorer | ticked | Neon folder icons, see-through windows, violet title bar. The window is translucent, not blurred. |
 
 - It is built into Windows rather than listed as an app: no Start menu or Settings > Apps entry. It starts at every sign-in and restarts itself if it crashes.
-- Its settings are in **Control Panel > Appearance and Personalization > Z LAG Dock** ([source](src/Executables/zlag_settings.cs)): size, auto-hide, File Explorer see-through, popup time, and Uninstall.
+- Its settings are in **Control Panel > Appearance and Personalization > Z LAG Dock** ([source](src/Executables/zlag_settings.cs)): size, auto-hide, tray and status icons, recent files, File Explorer see-through, popup time, and Uninstall.
+- Windows' own taskbar and Start settings are hidden (Settings and Control Panel) while the dock is installed.
 - The Windows taskbar, popups and Windows 10 Start menu do not come back while it is installed, on any monitor. Uninstalling restores them.
 - On Windows 10, the Z button and the Windows key open our centred Windows 11 style Start menu ([source](src/Executables/zlag_start.cs)): search, pinned apps, all apps, recent files and power. Windows shortcuts like Win+E still work.
 - Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar.

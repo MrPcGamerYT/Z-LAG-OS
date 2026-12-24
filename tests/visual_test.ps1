@@ -338,13 +338,23 @@ Set-Content (Join-Path $env:APPDATA 'Z-LAG\settings.txt') 'size=85'
 Start-Sleep -Seconds 6
 $applied = [bool](Get-Process ZLagDock | Where-Object { $before -notcontains $_.Id }) -and -not [ZT]::IsWindowVisible($tray)
 Save-Screen 'small'
+# Windows' own taskbar and Start settings must be unreachable while installed.
+$visibility = [string](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer').SettingsPageVisibility
+$panelNames = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name)
+$hiddenSettings = $visibility -match 'taskbar' -and $visibility -match 'personalization-start' -and -not ($panelNames -match '^Taskbar')
+Start-Process 'ms-settings:taskbar'
+Start-Sleep -Seconds 8
+Save-Screen 'taskbarsettings'
+Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+Write-Host "::notice title=info15::windows taskbar settings hidden=$hiddenSettings $visibility panel: $($panelNames -match 'Taskbar|Z LAG')"
 # The only way back: the uninstaller behind the Control Panel page.
 $gone = $true
 if ($installed) { Start-Process $exe -ArgumentList '--stop' -Wait }
 else {
     cmd.exe /c "`"$(Join-Path (Split-Path $exe) 'Remove Z LAG Dock.cmd')`" < nul" | Out-Null
     Start-Sleep -Seconds 8
-    $gone = -not (Test-Path $exe) -and -not (Get-ScheduledTask -TaskName 'Z-LAG Dock' -ErrorAction SilentlyContinue)
+    $after = [string](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer').SettingsPageVisibility
+    $gone = $after -notmatch 'taskbar' -and -not (Test-Path $exe) -and -not (Get-ScheduledTask -TaskName 'Z-LAG Dock' -ErrorAction SilentlyContinue)
 }
 Start-Sleep -Seconds 3
 if (-not $quietChoice) { $bannerBack = $null -eq (Get-ItemProperty $bannerKey -ErrorAction SilentlyContinue).ShowBanner }
@@ -352,7 +362,7 @@ Write-Host "::notice title=info11::bannerRestored=$bannerBack"
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
 Write-Host "::notice title=info4::hidden=$hiddenBefore noArrow=$noArrow taskbarNeverBack=$neverBack controlPanel=$inPanel listedAsApp=$asApp settingsOpen=$settingsOpen settingsApplied=$applied uninstalledClean=$gone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored trayIconInDock=$trayInDock trayIconClick=$trayClicked revivedAfterKill=$revived running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
-if (-not ($hiddenBefore -and $noArrow -and $neverBack -and $inPanel -and -not $asApp -and $settingsOpen -and $applied -and $gone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack -and $ownStart -and $maximizedOk)) {
+if (-not ($hiddenBefore -and $noArrow -and $neverBack -and $inPanel -and -not $asApp -and $settingsOpen -and $hiddenSettings -and $applied -and $gone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack -and $ownStart -and $maximizedOk)) {
     Write-Host '::error::Z LAG Dock behaviour check failed'
 }
 Save-Screen 'stopped'

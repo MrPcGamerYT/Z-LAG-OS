@@ -290,7 +290,7 @@ namespace ZLag
         {
             recent.Clear();
             DirectoryInfo folder = new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Recent));
-            if (!folder.Exists) { return; }
+            if (!folder.Exists || Settings.Get("showrecent", 1) != 1) { return; }
             List<FileInfo> links = new List<FileInfo>(folder.GetFiles("*.lnk"));
             links.Sort(delegate(FileInfo a, FileInfo b) { return b.LastWriteTime.CompareTo(a.LastWriteTime); });
             foreach (FileInfo link in links)

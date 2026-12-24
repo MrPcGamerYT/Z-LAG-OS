@@ -32,7 +32,7 @@ namespace ZLag
     internal sealed class SettingsForm : Form
     {
         private readonly ComboBox size, glass, popup;
-        private readonly CheckBox alwaysHide;
+        private readonly CheckBox alwaysHide, tray, status, recent;
         private static readonly int[] Sizes = { 85, 100, 120 };
         private static readonly int[] Alphas = { 255, 240, 226, 205 };
         private static readonly int[] Seconds = { 5, 7, 10, 20 };
@@ -45,7 +45,7 @@ namespace ZLag
             Font = new Font("Segoe UI", 9f);
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(460, 420);
+            ClientSize = new Size(460, 500);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -60,24 +60,25 @@ namespace ZLag
 
             Heading("Taskbar");
             size = Choice("Size", new string[] { "Small", "Medium", "Large" }, Sizes, Settings.Get("size", 100));
-            alwaysHide = new CheckBox();
-            alwaysHide.Text = "Always hide (show at the bottom edge of the screen)";
-            alwaysHide.Checked = Settings.Get("alwayshide", 0) == 1;
-            alwaysHide.SetBounds(36, row, 400, 24);
-            Controls.Add(alwaysHide);
-            row += 34;
+            alwaysHide = Tick("Always hide (show at the bottom edge of the screen)", Settings.Get("alwayshide", 0) == 1);
+            tray = Tick("Show app icons (tray)", Settings.Get("showtray", 1) == 1);
+            status = Tick("Show network, volume and battery", Settings.Get("showstatus", 1) == 1);
+            row += 8;
+            Heading("Start menu (Windows 10)");
+            recent = Tick("Show recently opened files", Settings.Get("showrecent", 1) == 1);
+            row += 8;
             Heading("File Explorer");
             glass = Choice("See-through windows", new string[] { "Off", "Light", "Medium", "Strong" }, Alphas, Settings.Get("glass", 226));
             Heading("Notifications");
             popup = Choice("Popups stay for", new string[] { "5 seconds", "7 seconds", "10 seconds", "20 seconds" }, Seconds, Settings.Get("popup", 7));
 
-            Button reset = Push("Reset Start pins", 20, 376);
+            Button reset = Push("Reset Start pins", 20, 456);
             reset.Click += delegate
             {
                 File.Delete(Path.Combine(Settings.Folder, "start-pins.txt"));
                 Save();
             };
-            Button remove = Push("Uninstall...", 140, 376);
+            Button remove = Push("Uninstall...", 140, 456);
             remove.Click += delegate
             {
                 if (MessageBox.Show(this, "Remove Z LAG Dock and go back to the Windows taskbar, popups and File Explorer look?",
@@ -85,7 +86,7 @@ namespace ZLag
                 try { Process.Start(Path.Combine(Application.StartupPath, "Remove Z LAG Dock.cmd")); Close(); }
                 catch (System.ComponentModel.Win32Exception) { }
             };
-            Button ok = Push("OK", 240, 376), cancel = Push("Cancel", 344, 376);
+            Button ok = Push("OK", 240, 456), cancel = Push("Cancel", 344, 456);
             ok.Width = 96;
             cancel.Width = 96;
             ok.Click += delegate { Save(); Close(); };
@@ -102,6 +103,17 @@ namespace ZLag
             label.SetBounds(20, row, 400, 22);
             Controls.Add(label);
             row += 26;
+        }
+
+        private CheckBox Tick(string text, bool on)
+        {
+            CheckBox box = new CheckBox();
+            box.Text = text;
+            box.Checked = on;
+            box.SetBounds(36, row, 400, 24);
+            Controls.Add(box);
+            row += 28;
+            return box;
         }
 
         private ComboBox Choice(string text, string[] names, int[] values, int current)
@@ -136,6 +148,7 @@ namespace ZLag
             File.WriteAllLines(Settings.File_, new string[]
             {
                 "size=" + Sizes[size.SelectedIndex], "alwayshide=" + (alwaysHide.Checked ? 1 : 0),
+                "showtray=" + (tray.Checked ? 1 : 0), "showstatus=" + (status.Checked ? 1 : 0), "showrecent=" + (recent.Checked ? 1 : 0),
                 "glass=" + Alphas[glass.SelectedIndex], "popup=" + Seconds[popup.SelectedIndex]
             });
         }

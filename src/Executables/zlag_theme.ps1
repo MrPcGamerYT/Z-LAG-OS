@@ -115,6 +115,7 @@ if (Test-Path -LiteralPath $tool) {
     Start-Sleep -Seconds 2
     Stop-Process -Name ZLagDock -Force -ErrorAction SilentlyContinue
     Start-Process -FilePath $tool -ArgumentList '--restore' -Wait
+    & (Join-Path $PSScriptRoot 'dock_policy.ps1') -Remove
 }
 Remove-Item -LiteralPath $toolLink, $undoLink -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $toolDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -130,6 +131,7 @@ if ($toolArguments) {
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
         & (Join-Path $PSScriptRoot 'build_dock.ps1') -Output $tool
         Copy-Item -LiteralPath (Join-Path $assets 'zlogo.png') -Destination $toolDir -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'dock_policy.ps1') -Destination $toolDir -Force
 
         # Part of Windows from the user's point of view: it starts at every
         # sign-in for every user, without elevation and with no time limit.
@@ -154,6 +156,7 @@ if ($toolArguments) {
             "reg delete `"$($shellIcons -replace '^HKLM:', 'HKLM')`" /v 4 /f >nul 2>&1",
             ('reg delete "' + ($panelClass -replace '^HKLM:', 'HKLM') + '" /f >nul 2>&1'),
             ('reg delete "' + ($panelItem -replace '^HKLM:', 'HKLM') + '" /f >nul 2>&1'),
+            'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0dock_policy.ps1" -Remove',
             'echo Z LAG Dock removed. The Windows taskbar is back.',
             'timeout /t 3 >nul 2>&1',
             'cd /d "%SystemRoot%"',
@@ -166,6 +169,7 @@ if ($toolArguments) {
         Set-ThemeValue "$panelClass\Shell\Open\Command" '(default)' ('"' + $tool + '" --settings') 'String'
         Set-ThemeValue $panelItem '(default)' 'Z LAG Dock' 'String'
         Set-ThemeValue $ZLagKey 'FxInstalled' 1
+        if ($fxTaskbar) { & (Join-Path $PSScriptRoot 'dock_policy.ps1') }
 
         Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue   # no sign-out needed
     } catch {

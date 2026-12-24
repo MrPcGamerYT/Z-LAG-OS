@@ -11,6 +11,7 @@ on:
       - src/Executables/zlag_notify.cs
       - src/Executables/zlag_start.cs
       - src/Executables/zlag_settings.cs
+      - src/Executables/dock_policy.ps1
       - src/Executables/build_dock.ps1
 permissions:
   contents: read
