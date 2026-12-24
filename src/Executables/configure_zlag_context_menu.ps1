@@ -235,6 +235,10 @@ function New-ZLagToolCommand {
     Set-ZLagRegistryValue -Path $entryRoot -Name '' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'MUIVerb' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'Icon' -Value $Icon -Type ExpandString
+    # These verbs are used only from background menus (zero selected items).
+    # Explicit selection metadata prevents Explorer from filtering the cascade.
+    Set-ZLagRegistryValue -Path $entryRoot -Name 'MultiSelectModel' -Value 'Player' -Type String
+    Set-ZLagRegistryValue -Path $entryRoot -Name 'ImpliedSelectionModel' -Value 1 -Type DWord
     # Command arguments containing spaces must be quoted as well as the file path.
     $command = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $Action + '"'
     Set-ZLagRegistryValue -Path (Join-Path $entryRoot 'command') -Name '' -Value $command -Type String
@@ -268,10 +272,13 @@ foreach ($entry in $toolEntries) {
 Write-ZLagLog 'Creating the first-position Z LAG TOOLBOX context submenu...'
 $subCommands = ($toolEntries | ForEach-Object { $_.Id }) -join ';'
 $menuKeyName = 'ZLAG.Toolbox'
+# Directory\Background covers both the desktop and folder backgrounds. Adding
+# DesktopBackground as a second parent makes Explorer show the toolbox twice.
 $backgroundShellRoots = @(
-    'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell',
     'HKLM:\SOFTWARE\Classes\Directory\Background\shell'
 )
+$legacyDesktopShellRoot = 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell'
+$cleanupShellRoots = @($legacyDesktopShellRoot) + $backgroundShellRoots
 
 # Delete every key name used by previous builds, including the internal-looking
 # 00_ZLAG.Tools / 00_ZLAG.TOOLBOX names reported by users.
@@ -279,7 +286,7 @@ $oldMenuNames = @(
     'ZLAG.Tools', '00_ZLAG.Tools', 'ZLAG.Toolbox', 'ZLAG.TOOLBOX',
     '00_ZLAG.Toolbox', '00_ZLAG.TOOLBOX', 'Z LAG', 'Z LAG TOOLBOX'
 )
-foreach ($shellRoot in $backgroundShellRoots) {
+foreach ($shellRoot in $cleanupShellRoots) {
     foreach ($oldName in $oldMenuNames) {
         Remove-ZLagRegistryKey -Path (Join-Path $shellRoot $oldName)
     }
@@ -294,6 +301,8 @@ foreach ($shellRoot in $backgroundShellRoots) {
     Set-ZLagRegistryValue -Path $menuRoot -Name 'MUIVerb' -Value 'Z LAG TOOLBOX' -Type String
     Set-ZLagRegistryValue -Path $menuRoot -Name 'Icon' -Value '%SystemRoot%\System32\taskmgr.exe' -Type ExpandString
     Set-ZLagRegistryValue -Path $menuRoot -Name 'Position' -Value 'Top' -Type String
+    Set-ZLagRegistryValue -Path $menuRoot -Name 'MultiSelectModel' -Value 'Player' -Type String
+    Set-ZLagRegistryValue -Path $menuRoot -Name 'ImpliedSelectionModel' -Value 1 -Type DWord
     Set-ZLagRegistryValue -Path $menuRoot -Name 'SubCommands' -Value $subCommands -Type String
 }
 
@@ -310,6 +319,8 @@ function Assert-ZLagMenuRegistration {
     $properties = Get-ItemProperty -LiteralPath $menuRoot -ErrorAction Stop
     if ($properties.MUIVerb -ne 'Z LAG TOOLBOX') { throw 'wrong menu label: ' + $menuRoot }
     if ($properties.SubCommands -ne $ExpectedSubCommands) { throw 'wrong SubCommands value: ' + $menuRoot }
+    if ($properties.MultiSelectModel -ne 'Player') { throw 'wrong parent selection model: ' + $menuRoot }
+    if ([int]$properties.ImpliedSelectionModel -ne 1) { throw 'parent is not marked for background menus: ' + $menuRoot }
     if (-not $menuRoot.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
         throw 'Only HKLM registry paths are supported: ' + $menuRoot
     }
@@ -325,6 +336,8 @@ function Assert-ZLagMenuRegistration {
         $entryProperties = Get-ItemProperty -LiteralPath $entryRoot -ErrorAction Stop
         if ($entryProperties.MUIVerb -ne $entry.Label) { throw 'wrong command label: ' + $entry.Id }
         if ([string](Get-ZLagRegistryDefault -Path $entryRoot) -ne $entry.Label) { throw 'wrong default label: ' + $entry.Id }
+        if ($entryProperties.MultiSelectModel -ne 'Player') { throw 'wrong command selection model: ' + $entry.Id }
+        if ([int]$entryProperties.ImpliedSelectionModel -ne 1) { throw 'command is not marked for background menus: ' + $entry.Id }
         $commandRoot = Join-Path $entryRoot 'command'
         $command = [string](Get-ZLagRegistryDefault -Path $commandRoot)
         $expectedCommand = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $entry.Action + '"'
@@ -343,6 +356,9 @@ try {
                 throw 'stale menu key remains: ' + $oldName
             }
         }
+    }
+    if (Test-Path -LiteralPath (Join-Path $legacyDesktopShellRoot $menuKeyName)) {
+        throw 'legacy desktop-only parent remains: ' + $legacyDesktopShellRoot
     }
     if (-not (Test-Path -LiteralPath $toolDestination -PathType Leaf)) { throw 'installed action script is missing: ' + $toolDestination }
     Add-Type -Namespace ZLag -Name ContextMenuNative -MemberDefinition @'

@@ -67,7 +67,7 @@ jobs:
           $marker = Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String
           $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
           $commandKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost'
-          $parentKey = 'HKLM\SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox'
+          $parentKey = 'HKLM\SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox'
           $commandProperty = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost\command' -ErrorAction SilentlyContinue | Out-String
           $builtinKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\Windows.notepad'
           $registryDiagnostics = @(
@@ -87,11 +87,11 @@ jobs:
               $registryViews = @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)
               $classRoots = @(
                   @{ Name = 'CommandStore'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell' },
-                  @{ Name = 'NestedDesktop'; Path = 'SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox\shell' },
-                  @{ Name = 'NestedFolder'; Path = 'SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox\shell' }
+                  @{ Name = 'NestedLegacyDesktop'; Path = 'SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox\shell' },
+                  @{ Name = 'NestedShared'; Path = 'SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox\shell' }
               )
               foreach ($view in $registryViews) {
-                  $viewBase = [Microsoft.Win32.Registry]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+                  $viewBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
                   foreach ($root in $classRoots) {
                       $base = $viewBase.OpenSubKey($root.Path, $false)
                       if ($null -eq $base) {
@@ -101,7 +101,7 @@ jobs:
                       try {
                           $verbs = @($base.GetSubKeyNames())
                           if ($root.Name -eq 'CommandStore') {
-                              $parent = $viewBase.OpenSubKey('SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox', $false)
+                              $parent = $viewBase.OpenSubKey('SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox', $false)
                               $listed = if ($null -eq $parent) { '' } else { [string]$parent.GetValue('SubCommands', '') }
                               if ($null -ne $parent) { $parent.Close() }
                               $verbs = @($listed -split ';' | Where-Object { $_ })
@@ -118,7 +118,9 @@ jobs:
                                   $command = $entry.OpenSubKey('command', $false)
                                   $commandDefault = if ($null -eq $command) { '' } else { [string]$command.GetValue('', '') }
                                   if ($null -ne $command) { $command.Close() }
-                                  $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=True label=$label command=$commandDefault"
+                                  $model = [string]$entry.GetValue('MultiSelectModel', '')
+                                  $implied = [string]$entry.GetValue('ImpliedSelectionModel', '')
+                                  $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=True label=$label model=$model implied=$implied command=$commandDefault"
                               } finally { $entry.Close() }
                           }
                       } finally { $base.Close() }

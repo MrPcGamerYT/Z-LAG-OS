@@ -477,7 +477,8 @@ def validate_context_menu_contract() -> None:
         fail("configure_zlag_context_menu.ps1: cascade parent default is not removed")
     if re.search(r"Set-ZLagRegistryValue[^\n]*\$menuRoot[^\n]*-Name\s+''", menu):
         fail("configure_zlag_context_menu.ps1: cascade parent must not receive a default value")
-    for token in ("GetValueKind", "DoNotExpandEnvironmentNames", "ZLagContextMenuStatus"):
+    for token in ("GetValueKind", "DoNotExpandEnvironmentNames", "ZLagContextMenuStatus",
+                  "MultiSelectModel", "ImpliedSelectionModel"):
         if token not in menu:
             fail(f"configure_zlag_context_menu.ps1: missing strict registry verification token {token!r}")
 
