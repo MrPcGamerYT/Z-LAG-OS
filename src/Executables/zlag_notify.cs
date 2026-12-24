@@ -339,6 +339,14 @@ namespace ZLag
             }
         }
 
+        // The screen above the dock, which reserves no space of its own.
+        public static Rectangle AboveDock(float scale)
+        {
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            area.Height -= (int)Math.Round(70 * scale);
+            return area;
+        }
+
         public static bool OnCross(Rectangle card, Point p, float scale)
         {
             return new Rectangle(card.Right - (int)(32 * scale), card.Y, (int)(32 * scale), (int)(30 * scale)).Contains(p);
@@ -436,7 +444,7 @@ namespace ZLag
             KeyPreview = true;
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(12, 8, 32);
-            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            Rectangle area = Look.AboveDock(scale);
             Size = new Size(S(384), Math.Min(S(640), area.Height - S(24)));
             Location = new Point(area.Right - Width - S(12), area.Bottom - Height - S(8));
             using (GraphicsPath path = Look.Round(new RectangleF(0, 0, Width, Height), 18 * scale)) { Region = new Region(path); }
@@ -548,6 +556,7 @@ namespace ZLag
         private int beats, unreadable;
 
         public int Changes;
+        public bool PanelOpen { get { return panel != null; } }
         public int Unread { get { return History().FindAll(delegate(Toast t) { return t.Arrived > seen; }).Count; } }
 
         public Notifications(float scale)
@@ -682,7 +691,7 @@ namespace ZLag
 
         private void Arrange()
         {
-            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            Rectangle area = Look.AboveDock(scale);
             int y = area.Bottom - (int)(8 * scale);
             StringBuilder test = new StringBuilder();
             for (int i = popups.Count - 1; i >= 0; i--)

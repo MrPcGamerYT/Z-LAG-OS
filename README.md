@@ -151,6 +151,7 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 - On Windows 10, the Z button and the Windows key open our centred Windows 11 style Start menu ([source](src/Executables/zlag_start.cs)): search, pinned apps, all apps, recent files and power. Windows shortcuts like Win+E still work. Right-click the Z to go back to the Windows 10 menu.
 - Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar; right-click it to go back to Windows popups.
 - Calls, alarms, reminders from the Clock app, Windows system questions and security alerts keep the Windows popup, because their buttons are needed. A click on our card opens the app, not the exact message. If a Windows update ever makes notifications unreadable to the dock, Windows popups are switched back on.
+- Maximized apps use the whole screen: the dock slides away, and returns when you push the pointer to the bottom edge.
 - It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
 - The arrow shows the normal Windows taskbar until you move away. Unread badges and jump lists are only there.
 - Right-click an app to pin, unpin or close it. The dock is on the main monitor only.

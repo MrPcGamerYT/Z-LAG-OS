@@ -304,7 +304,7 @@ namespace ZLag
             ReadRecent();
             all = false; scroll = 0; selected = 0;
             search.Text = "";
-            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            Rectangle area = Look.AboveDock(scale);
             Size = new Size(Math.Min(S(640), area.Width), Math.Min(S(700), area.Height - S(16)));
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - S(8));
             using (GraphicsPath path = Look.Round(new RectangleF(0, 0, Width, Height), 12 * scale)) { Region = new Region(path); }

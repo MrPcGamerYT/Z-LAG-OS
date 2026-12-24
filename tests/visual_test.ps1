@@ -240,6 +240,23 @@ Start-Sleep -Seconds 3
 [ZT]::ShowWindow($notepad.MainWindowHandle, 3) | Out-Null
 Start-Sleep -Seconds 3
 Save-Screen 'maximized'
+# A maximized app gets the whole screen; the bottom edge brings the dock back.
+$screenHeight = [ZT]::GetSystemMetrics(1)
+$area = New-Object ZT+R
+[void][ZT]::GetWindowRect($notepad.MainWindowHandle, [ref]$area)
+$fills = $area.B -ge $screenHeight
+[void][ZT]::SetCursorPos(500, 100)
+Start-Sleep -Seconds 2
+$away = -not [ZT]::IsWindowVisible($dock)
+[void][ZT]::SetCursorPos([int]([ZT]::GetSystemMetrics(0) / 2), $screenHeight - 1)
+Start-Sleep -Seconds 2
+$onEdge = [ZT]::IsWindowVisible($dock)
+Save-Screen 'maximizededge'
+[void][ZT]::SetCursorPos(500, 100)
+Start-Sleep -Seconds 2
+$awayAgain = -not [ZT]::IsWindowVisible($dock)
+$maximizedOk = $fills -and $away -and $onEdge -and $awayAgain
+Write-Host "::notice title=info14::maximized fills screen=$fills dockHidden=$away shownAtEdge=$onEdge hiddenAgain=$awayAgain"
 
 Add-Type -AssemblyName System.Windows.Forms
 $game = New-Object Windows.Forms.Form
@@ -314,7 +331,7 @@ Write-Host "::notice title=info11::bannerRestored=$bannerBack"
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
 Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored trayIconInDock=$trayInDock trayIconClick=$trayClicked revivedAfterKill=$revived running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
-if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack -and $ownStart)) {
+if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack -and $ownStart -and $maximizedOk)) {
     Write-Host '::error::Z LAG Dock behaviour check failed'
 }
 Save-Screen 'stopped'

@@ -42,6 +42,7 @@ namespace ZLag
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc, IntPtr param);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr w);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
@@ -198,7 +199,8 @@ namespace ZLag
         private Bitmap logo;
         private string signature = "";
         private int hover = -1, dockWidth, trayTicks;
-        private bool reserved, hidden;
+        private bool hidden, covered, menuOpen;
+        private readonly System.Windows.Forms.Timer edge = new System.Windows.Forms.Timer();
 
         public Dock()
         {
@@ -523,40 +525,13 @@ namespace ZLag
             Native.ReleaseDC(IntPtr.Zero, screenDc);
         }
 
-        // ---- reserved screen space --------------------------------------------
-        private Native.AppBarData BarData()
-        {
-            Native.AppBarData data = new Native.AppBarData();
-            data.Size = Marshal.SizeOf(typeof(Native.AppBarData));
-            data.Window = Handle;
-            return data;
-        }
-
-        private void Reserve()
-        {
-            Native.AppBarData data = BarData();
-            if (!reserved) { Native.SHAppBarMessage(0, ref data); reserved = true; }
-            Rectangle screen = Screen.PrimaryScreen.Bounds;
-            data.Edge = 3;   // bottom
-            data.Area.Left = screen.Left;
-            data.Area.Right = screen.Right;
-            data.Area.Bottom = screen.Bottom;
-            data.Area.Top = screen.Bottom - S(70);
-            Native.SHAppBarMessage(3, ref data);
-        }
-
+        // ---- closing ----------------------------------------------------------
         public void Release()
         {
             Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
             if (host != null) { host.Dispose(); host = null; }
             if (notifications != null) { notifications.Dispose(); notifications = null; }
             UseOwnStart(false);
-            if (reserved && IsHandleCreated && !IsDisposed)
-            {
-                Native.AppBarData data = BarData();
-                Native.SHAppBarMessage(1, ref data);
-                reserved = false;
-            }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -574,8 +549,33 @@ namespace ZLag
             if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Windows.UI.Core.CoreWindow") { return false; }
             Native.Rect r;
             Native.GetWindowRect(w, out r);
+            // A maximized window with a title bar also covers the screen now.
+            if (Native.IsZoomed(w) && (Native.GetWindowLong(w, -16) & 0xC00000) == 0xC00000) { return false; }
             Rectangle s = Screen.PrimaryScreen.Bounds;
             return r.Left <= s.Left && r.Top <= s.Top && r.Right >= s.Right && r.Bottom >= s.Bottom;
+        }
+
+        // The front-most app window on the main screen is maximized.
+        private static bool MaximizedApp()
+        {
+            bool maximized = false;
+            Native.EnumWindows(delegate(IntPtr w, IntPtr p)
+            {
+                if (!BelongsOnDock(w) || Native.IsIconic(w) || !Screen.FromHandle(w).Primary) { return true; }
+                maximized = Native.IsZoomed(w);
+                return false;
+            }, IntPtr.Zero);
+            return maximized;
+        }
+
+        // Something of ours is open, or the pointer is at the dock's place.
+        private bool Wanted()
+        {
+            if (menuOpen || (start != null && start.Visible) || (notifications != null && notifications.PanelOpen)) { return true; }
+            Rectangle screen = Screen.PrimaryScreen.Bounds;
+            Point pointer = Cursor.Position;
+            if (Math.Abs(pointer.X - (screen.Left + screen.Width / 2)) > dockWidth / 2 + S(60)) { return false; }
+            return pointer.Y >= screen.Bottom - (hidden ? 2 : S(84)) && pointer.Y < screen.Bottom;
         }
 
         private void SetHidden(bool value)
@@ -593,14 +593,18 @@ namespace ZLag
                 // Windows taskbar is showing: wait until the pointer has left the bottom area.
                 if (Cursor.Position.Y < Screen.PrimaryScreen.Bounds.Bottom - S(320)) { trayTicks--; } else { trayTicks = 16; }
                 if (trayTicks > 0) { return; }
-                Reserve();
                 SetHidden(false);
             }
             if (host != null) { host.Raise(); }
             if (notifications != null) { notifications.Tick(); }
             Taskbar.Hide();
+            covered = false;
             if (FullScreenApp()) { SetHidden(true); return; }
-            SetHidden(false);
+            // No screen space is reserved: a maximized app gets the whole screen and
+            // the dock waits below it until the pointer reaches the bottom edge.
+            covered = MaximizedApp() && !Wanted();
+            SetHidden(covered);
+            if (covered) { return; }
             ReadWindows();
             StringBuilder state = new StringBuilder(DateTime.Now.ToString("g"));
             foreach (App app in apps) { state.Append('|').Append(app.Key).Append(app.Windows.Count).Append(app.Active); }
@@ -711,9 +715,6 @@ namespace ZLag
             {
                 trayTicks = 16;
                 SetHidden(true);
-                Native.AppBarData data = BarData();
-                Native.SHAppBarMessage(1, ref data);
-                reserved = false;
                 Taskbar.Show();
             }
             else if (notifications != null) { notifications.ShowPanel(); }
@@ -773,14 +774,15 @@ namespace ZLag
             }
             if (menu.Items.Count == 0) { return; }
             Native.SetForegroundWindow(Handle);
+            menuOpen = true;
+            menu.Closed += delegate { menuOpen = false; };
             menu.Show(Cursor.Position, ToolStripDropDownDirection.AboveRight);
         }
 
         protected override void WndProc(ref Message m)
         {
-            // Explorer restarted: its new taskbar must be hidden and our space re-registered.
-            if (m.Msg == taskbarCreated) { reserved = false; Reserve(); signature = ""; }
-            if (m.Msg == 0x007E) { if (reserved) { Reserve(); } signature = ""; }   // display changed
+            // The next tick hides a restarted Explorer's taskbar again.
+            if (m.Msg == taskbarCreated || m.Msg == 0x007E) { signature = ""; }   // Explorer restarted or display changed
             base.WndProc(ref m);
         }
 
@@ -790,8 +792,10 @@ namespace ZLag
             host = new TrayHost();
             notifications = new Notifications(scale);
             UseOwnStart(!File.Exists(windowsStart));
-            Reserve();
             Taskbar.Hide();
+            edge.Interval = 100;
+            edge.Tick += delegate { if (covered && hidden && Wanted()) { covered = false; SetHidden(false); } };
+            edge.Start();
             Tick();
         }
     }
