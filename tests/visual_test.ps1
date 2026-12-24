@@ -100,26 +100,44 @@ $ok = $task -and $autoStarted -and $running -and $hidden -and $inPanel
 # Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
 # edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
 # and NO overlap. We verify the window's rect covers the whole primary screen.
-Add-Type -Namespace ZLag -Name Max -MemberDefinition @'
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, ref System.Drawing.Rectangle r);
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr h);
+# Use our own RECT: Add-Type does not automatically reference System.Drawing here.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace ZLag {
+    public static class Max {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct R { public int L, T, Ri, B; }
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    }
+}
 '@
 $np = Start-Process notepad.exe -PassThru
 Start-Sleep -Seconds 4
-if ($np.MainWindowHandle -eq [IntPtr]::Zero) { $np.Refresh(); Start-Sleep -Seconds 2 }
-[ZLag.Max]::ShowWindow($np.MainWindowHandle, 3)   # SW_MAXIMIZE
+$window = $np.MainWindowHandle
+if ($np.HasExited -or $null -eq $window -or $window -eq [IntPtr]::Zero) {
+    # Windows 11: notepad.exe can hand off to the Store app.
+    $window = (Get-Process notepad -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
+        Select-Object -First 1).MainWindowHandle
+}
+if ($null -eq $window -or $window -eq [IntPtr]::Zero) { throw 'Notepad window was not created' }
+[ZLag.Max]::ShowWindow($window, 3) | Out-Null   # SW_MAXIMIZE
 Start-Sleep -Seconds 3
-$r = New-Object System.Drawing.Rectangle
-[ZLag.Max]::GetWindowRect($np.MainWindowHandle, [ref]$r) | Out-Null
+$area = New-Object ZLag.Max+R
+[ZLag.Max]::GetWindowRect($window, [ref]$area) | Out-Null
 $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-$zoomed = [ZLag.Max]::IsZoomed($np.MainWindowHandle)
-$fills = ($r.Left -le $b.Left) -and ($r.Top -le $b.Top) -and ($r.Right -ge $b.Right) -and ($r.Bottom -ge $b.Bottom)
+$zoomed = [ZLag.Max]::IsZoomed($window)
+$fills = ($area.L -le $b.Left) -and ($area.T -le $b.Top) -and ($area.Ri -ge $b.Right) -and ($area.B -ge $b.Bottom)
 $dockAlive = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
-Write-Host "::notice title=maxinfo::zoomed=$zoomed fillsScreen=$fills dockAlive=$dockAlive rect=$($r.Left),$($r.Top),$($r.Right),$($r.Bottom) screenW=$($b.Width) screenH=$($b.Height)"
-[ZLag.Max]::ShowWindow($np.MainWindowHandle, 9)   # SW_RESTORE
+Write-Host "::notice title=maxinfo::zoomed=$zoomed fillsScreen=$fills dockAlive=$dockAlive rect=$($area.L),$($area.T),$($area.Ri),$($area.B) screenW=$($b.Width) screenH=$($b.Height)"
+Save-Screen 'maximized'
+[ZLag.Max]::ShowWindow($window, 9) | Out-Null   # SW_RESTORE
 Start-Sleep -Seconds 2
-$np | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$ok = $ok -and $zoomed -and $fills -and $dockAlive
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 6
 Save-Screen 'explorer'
