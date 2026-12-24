@@ -133,6 +133,10 @@ if ($stage -eq 2) {
         if ($lines) { ($lines | Select-Object -First 12 | Out-String) } else { 'none' }
     }
     Check 'defenderService' { (Get-Service WinDefend).Status; (Get-MpComputerStatus).IsTamperProtected }
+    Check 'defenderDisableStatus' {
+        $m = Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue
+        ($m.PSObject.Properties | Where-Object { $_.Name -like 'DefenderStatus_*' } | ForEach-Object { "$($_.Name.Substring(15))=$($_.Value)" }) -join ' '
+    }
     Check 'settingsOpens' { Start-Process 'ms-settings:'; Start-Sleep 12; [bool](Get-Process SystemSettings -ErrorAction SilentlyContinue) }
     Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
     Check 'startMenuProcess' { [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue) }

@@ -97,6 +97,29 @@ $inPanel = $names -contains 'Z LAG Dock'
 $version = if (Test-Path "$dir\ZLagDock.exe") { (Get-Item "$dir\ZLagDock.exe").VersionInfo.FileVersion }
 Write-Host "::notice title=info4::task=$task startedBySetup=$autoStarted running=$running taskbarHidden=$hidden inControlPanel=$inPanel version=$version"
 $ok = $task -and $autoStarted -and $running -and $hidden -and $inPanel
+# Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
+# edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
+# and NO overlap. We verify the window's rect covers the whole primary screen.
+Add-Type -Namespace ZLag -Name Max -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, ref System.Drawing.Rectangle r);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr h);
+'@
+$np = Start-Process notepad.exe -PassThru
+Start-Sleep -Seconds 4
+if ($np.MainWindowHandle -eq [IntPtr]::Zero) { $np.Refresh(); Start-Sleep -Seconds 2 }
+[ZLag.Max]::ShowWindow($np.MainWindowHandle, 3)   # SW_MAXIMIZE
+Start-Sleep -Seconds 3
+$r = New-Object System.Drawing.Rectangle
+[ZLag.Max]::GetWindowRect($np.MainWindowHandle, [ref]$r) | Out-Null
+$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$zoomed = [ZLag.Max]::IsZoomed($np.MainWindowHandle)
+$fills = ($r.Left -le $b.Left) -and ($r.Top -le $b.Top) -and ($r.Right -ge $b.Right) -and ($r.Bottom -ge $b.Bottom)
+$dockAlive = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
+Write-Host "::notice title=maxinfo::zoomed=$zoomed fillsScreen=$fills dockAlive=$dockAlive rect=$($r.Left),$($r.Top),$($r.Right),$($r.Bottom) screenW=$($b.Width) screenH=$($b.Height)"
+[ZLag.Max]::ShowWindow($np.MainWindowHandle, 9)   # SW_RESTORE
+Start-Sleep -Seconds 2
+$np | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Process explorer.exe 'C:\Windows'
 Start-Sleep -Seconds 6
 Save-Screen 'explorer'

@@ -132,11 +132,23 @@ function Add-ZLagResult {
     }
 }
 
-Add-ZLagResult 'Windows Defender' 'DefenderRemoved' {
-    (Test-ZLagServicesDisabled @('WinDefend')) -and -not (Get-AppxPackage -AllUsers -Name '*SecHealthUI*' -ErrorAction SilentlyContinue)
+$defenderOff = $false
+if (Test-ZLagChoice 'DefenderRemoved') {
+    $svcOff = (Test-ZLagServicesDisabled @('WinDefend')) -and -not (Get-AppxPackage -AllUsers -Name '*SecHealthUI*' -ErrorAction SilentlyContinue)
+    $engineOff = -not [bool](Get-Process MsMpEng -ErrorAction SilentlyContinue)
+    # The strong disabler records its own verdict when it ran.
+    $recorded = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'DefenderStatus_DefenderOff' -ErrorAction SilentlyContinue).DefenderStatus_DefenderOff
+    $defenderOff = if ($null -ne $recorded) { $recorded -eq 'True' } else { ($svcOff -and $engineOff) }
 }
-if ((Test-ZLagChoice 'DefenderRemoved') -and (Get-MpComputerStatus -ErrorAction SilentlyContinue).IsTamperProtected) {
-    $report.Add('        Tamper Protection is ON, so Windows blocked turning Defender off. It must be off before the playbook runs.')
+Add-ZLagResult 'Windows Defender' 'DefenderRemoved' { $defenderOff }
+if ((Test-ZLagChoice 'DefenderRemoved') -and -not $defenderOff) {
+    $tp = (Get-MpComputerStatus -ErrorAction SilentlyContinue).IsTamperProtected
+    if ($tp) {
+        $report.Add('        Tamper Protection is ON (default on Windows 11) and blocked the removal.')
+        $report.Add('        Turn it off first: Windows Security > Virus & threat protection > Manage settings > Tamper Protection = Off, then re-run the playbook.')
+    } else {
+        $report.Add('        Defender did not fully stop. Restart, then run the playbook again, or disable it in Windows Security.')
+    }
 }
 Add-ZLagResult 'Bluetooth' 'DisableBluetooth' { Test-ZLagServicesDisabled @('bthserv') }
 Add-ZLagResult 'Wi-Fi' 'DisableWifi' { Test-ZLagServicesDisabled @('WlanSvc') }

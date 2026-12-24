@@ -1,13 +1,15 @@
 # Only for defender-disable: leave no visible trace of Microsoft Defender.
 $ErrorActionPreference = 'SilentlyContinue'
 
-# "Scan with Microsoft Defender" on files, folders and drives.
+# "Scan with Microsoft Defender" on files, folders and drives - remove it from
+# every shell root so nothing resurfaces it (files, directories, the desktop /
+# folder-background, drives, and the generic Folder/Unknown/AllFilesystemObjects types).
 $clsid = '{09A47860-11B0-4DA5-AFA5-26D86198A780}'
 $blocked = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked'
 if (-not (Test-Path $blocked)) { New-Item -Path $blocked -Force | Out-Null }
 New-ItemProperty -Path $blocked -Name $clsid -Value 'Z-LAG: Defender removed' -PropertyType String -Force | Out-Null
-foreach ($root in '*', 'Directory', 'Drive', 'Folder') {
-    Remove-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\$root\shellex\ContextMenuHandlers\EPP" -Recurse -Force
+foreach ($root in @('*', 'AllFilesystemObjects', 'Unknown', 'Directory', 'Directory\Background', 'Drive', 'Folder')) {
+    Remove-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\$root\shellex\ContextMenuHandlers\EPP" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # The Windows Security app and its tray icon.
