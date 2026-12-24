@@ -121,20 +121,32 @@ namespace ZLag {
 
         private static string[] ReadContextMenu(IntPtr contextPointer) {
             IntPtr menu = IntPtr.Zero;
+            IntPtr context2Pointer = IntPtr.Zero;
+            IntPtr context3Pointer = IntPtr.Zero;
+            var output = new List<string>();
             try {
                 var context = (IContextMenu)Marshal.GetObjectForIUnknown(contextPointer);
-                IContextMenu2 context2 = context as IContextMenu2;
-                IContextMenu3 context3 = context as IContextMenu3;
+                IContextMenu2 context2 = null;
+                IContextMenu3 context3 = null;
+                Guid iid2 = new Guid("000214F4-0000-0000-C000-000000000046");
+                Guid iid3 = new Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719");
+                int hr2 = Marshal.QueryInterface(contextPointer, ref iid2, out context2Pointer);
+                int hr3 = Marshal.QueryInterface(contextPointer, ref iid3, out context3Pointer);
+                if (hr2 >= 0) { context2 = (IContextMenu2)Marshal.GetObjectForIUnknown(context2Pointer); }
+                if (hr3 >= 0) { context3 = (IContextMenu3)Marshal.GetObjectForIUnknown(context3Pointer); }
+                output.Add("D|query2=0x" + hr2.ToString("X8") + "|query3=0x" + hr3.ToString("X8"));
+
                 menu = CreatePopupMenu();
                 if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
                 int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0);
                 if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed"); }
                 NotifyMenu(menu, menu, 0, context2, context3);
-                var output = new List<string>();
                 ReadMenu(menu, 0, output, context2, context3);
                 return output.ToArray();
             } finally {
                 if (menu != IntPtr.Zero) { DestroyMenu(menu); }
+                if (context3Pointer != IntPtr.Zero) { Marshal.Release(context3Pointer); }
+                if (context2Pointer != IntPtr.Zero) { Marshal.Release(context2Pointer); }
             }
         }
 

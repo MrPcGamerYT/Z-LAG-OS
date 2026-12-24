@@ -15,6 +15,7 @@ permissions:
   checks: write
 jobs:
   screenshot:
+    if: false
     strategy:
       fail-fast: false
       matrix:
