@@ -258,6 +258,8 @@ $awayAgain = -not [ZT]::IsWindowVisible($dock)
 $maximizedOk = $fills -and $away -and $onEdge -and $awayAgain
 Write-Host "::notice title=info14::maximized fills screen=$fills dockHidden=$away shownAtEdge=$onEdge hiddenAgain=$awayAgain"
 
+Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 Add-Type -AssemblyName System.Windows.Forms
 $game = New-Object Windows.Forms.Form
 $game.FormBorderStyle = 'None'; $game.BackColor = 'Black'; $game.StartPosition = 'Manual'
