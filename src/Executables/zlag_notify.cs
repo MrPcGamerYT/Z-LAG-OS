@@ -476,7 +476,7 @@ namespace ZLag
                     Look.Card(g, card, scale, all[i]);
                     cards.Add(new KeyValuePair<Rectangle, Toast>(card, all[i]));
                 }
-                if (all.Count == 0) { g.DrawString("No new notifications", text, Brushes.Silver, new Rectangle(0, S(46), Width, S(80)), center); }
+                if (all.Count == 0) { g.DrawString(owner.Off ? "Notifications are turned off" : "No new notifications", text, Brushes.Silver, new Rectangle(0, S(46), Width, S(80)), center); }
 
                 DateTime today = DateTime.Today, first = new DateTime(today.Year, today.Month, 1).AddMonths(month);
                 g.DrawString(first.ToString("MMMM yyyy"), head, Brushes.White, S(16), calendarTop + S(8));
@@ -563,10 +563,13 @@ namespace ZLag
             }
         }
 
+        // Chosen in the installer: then there is nothing to show or restyle.
+        public readonly bool Off = object.Equals(Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Z-LAG-OS", "DisableNotifications", 0), 1);
+
         // The user can go back to Windows' popups from the clock menu.
         public bool Restyle
         {
-            get { return !File.Exists(Path.Combine(folder, "notify-windows.txt")); }
+            get { return !Off && !File.Exists(Path.Combine(folder, "notify-windows.txt")); }
             set
             {
                 Directory.CreateDirectory(folder);
@@ -618,6 +621,7 @@ namespace ZLag
         public void Tick()
         {
             // Look at the record when it changes, and every few seconds in any case.
+            if (Off) { return; }
             long now = NotificationStore.Stamp;
             if (now != stamp || ++beats >= 6)
             {

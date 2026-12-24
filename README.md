@@ -129,7 +129,8 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 | Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. **Gaming Services and Xbox are always kept** |
 | Printing and scanning | Keep | Spooler and scan services, Print menu entries, Print to PDF, settings page |
 | Windows Update | On | Update services, policies, hosts, tasks, settings page |
-| Extras (unticked) | Keep | turn off notifications · turn off System Restore and backup · rename the PC |
+| Notifications | Keep | All popups, the notification history and the notification service |
+| Extras (unticked) | Keep | turn off System Restore and backup · rename the PC |
 
 **Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V, WSL and Gaming Services.
 

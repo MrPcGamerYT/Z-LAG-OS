@@ -730,7 +730,7 @@ namespace ZLag
                     });
                 }
             }
-            else if (item.Kind == "clock" && notifications != null)
+            else if (item.Kind == "clock" && notifications != null && !notifications.Off)
             {
                 menu.Items.Add(notifications.Restyle ? "Use Windows popups" : "Use Z LAG popups", null,
                                delegate { notifications.Restyle = !notifications.Restyle; });
