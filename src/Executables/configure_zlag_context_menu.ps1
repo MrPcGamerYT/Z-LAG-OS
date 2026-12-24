@@ -48,22 +48,6 @@ function Set-ZLagRuntimeAccess {
     return ($inheritExit -eq 0 -and $resetExit -eq 0 -and $grantExit -eq 0)
 }
 
-function Open-ZLagRegistryKey {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path,
-        [switch]$Create,
-        [switch]$Writable
-    )
-    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Only HKLM registry paths are supported: ' + $Path
-    }
-    $subkeyName = $Path.Substring(6)
-    $root = [Microsoft.Win32.Registry]::LocalMachine
-    $key = if ($Create) { $root.CreateSubKey($subkeyName) } else { $root.OpenSubKey($subkeyName, $Writable.IsPresent) }
-    if ($null -eq $key) { throw 'Registry key could not be opened: ' + $Path }
-    return $key
-}
-
 function Set-ZLagRegistryValue {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -83,7 +67,11 @@ function Set-ZLagRegistryValue {
 
     $key = $null
     try {
-        $key = Open-ZLagRegistryKey -Path $Path -Create
+        if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Only HKLM registry paths are supported: ' + $Path
+        }
+        $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($Path.Substring(6))
+        if ($null -eq $key) { throw 'CreateSubKey returned null' }
         $key.SetValue($Name, $expected, $kind)
         $actualKind = $key.GetValueKind($Name)
         if ($actualKind -ne $kind) { throw 'registry type read-back was ' + $actualKind }
@@ -102,14 +90,23 @@ function Set-ZLagRegistryValue {
 
 function Get-ZLagRegistryDefault {
     param([Parameter(Mandatory = $true)][string]$Path)
-    $key = Open-ZLagRegistryKey -Path $Path
-    try { return $key.GetValue('') } finally { $key.Close() }
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $Path
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Path.Substring(6), $false)
+    if ($null -eq $key) { throw 'Registry key could not be opened: ' + $Path }
+    try { $value = $key.GetValue('') } finally { $key.Close() }
+    return $value
 }
 
 function Remove-ZLagRegistryDefault {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
-    $key = Open-ZLagRegistryKey -Path $Path -Writable
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $Path
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Path.Substring(6), $true)
+    if ($null -eq $key) { throw 'Registry key could not be opened for writing: ' + $Path }
     try {
         $key.DeleteValue('', $false)
         if ($key.GetValueNames() -contains '') { throw 'default value still exists' }
@@ -313,7 +310,11 @@ function Assert-ZLagMenuRegistration {
     $properties = Get-ItemProperty -LiteralPath $menuRoot -ErrorAction Stop
     if ($properties.MUIVerb -ne 'Z LAG TOOLBOX') { throw 'wrong menu label: ' + $menuRoot }
     if ($properties.SubCommands -ne $ExpectedSubCommands) { throw 'wrong SubCommands value: ' + $menuRoot }
-    $menuKey = Open-ZLagRegistryKey -Path $menuRoot
+    if (-not $menuRoot.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $menuRoot
+    }
+    $menuKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($menuRoot.Substring(6), $false)
+    if ($null -eq $menuKey) { throw 'Registry key could not be opened: ' + $menuRoot }
     try {
         if ($menuKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
     } finally { $menuKey.Close() }
@@ -345,7 +346,7 @@ try {
     }
     if (-not (Test-Path -LiteralPath $toolDestination -PathType Leaf)) { throw 'installed action script is missing: ' + $toolDestination }
 } catch {
-    Write-ZLagLog ('ERROR: menu registration verification failed: ' + $_.Exception.Message)
+    Write-ZLagLog ('ERROR: menu registration verification failed: ' + $_.Exception.Message + ' STACK: ' + $_.ScriptStackTrace)
     Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 0 -Type DWord
     Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'FAILED' -Type String
     exit 1
