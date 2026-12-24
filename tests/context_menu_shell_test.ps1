@@ -109,9 +109,11 @@ namespace ZLag {
                 string caption = text.ToString().Trim();
                 if (caption.Length > 0) { output.Add(depth + "|" + caption); }
                 IntPtr submenu = GetSubMenu(menu, i);
-                Console.WriteLine("DEBUG item caption='" + caption + "' submenu=" + submenu + " childCount=" + (submenu == IntPtr.Zero ? -1 : GetMenuItemCount(submenu)));
+                int before = submenu == IntPtr.Zero ? -1 : GetMenuItemCount(submenu);
+                output.Add("D|caption=" + caption + "|submenu=" + submenu + "|before=" + before);
                 if (submenu != IntPtr.Zero) {
                     NotifyMenu(menu, submenu, (int)i, context2, context3);
+                    output.Add("D|after=" + GetMenuItemCount(submenu));
                     ReadMenu(submenu, depth + 1, output, context2, context3);
                 }
             }
