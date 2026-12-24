@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/visual-test.yml
       - tests/visual_test.ps1
+      - tests/context_menu_shell_test.ps1
       - src/Executables/zlag_theme.ps1
       - src/Executables/install_dock.ps1
       - src/Executables/install_runtimes.ps1

@@ -32,11 +32,28 @@ namespace ZLag {
         [PreserveSig] int SetNameOf(IntPtr hwnd, IntPtr pidl, [MarshalAs(UnmanagedType.LPWStr)] string name, uint flags, out IntPtr result);
     }
 
-    [ComImport, Guid("000214F4-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("000214E4-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IContextMenu {
         [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint first, uint last, uint flags);
         [PreserveSig] int InvokeCommand(IntPtr info);
         [PreserveSig] int GetCommandString(uint id, uint flags, IntPtr reserved, IntPtr name, uint length);
+    }
+
+    [ComImport, Guid("000214F4-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IContextMenu2 {
+        [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint first, uint last, uint flags);
+        [PreserveSig] int InvokeCommand(IntPtr info);
+        [PreserveSig] int GetCommandString(uint id, uint flags, IntPtr reserved, IntPtr name, uint length);
+        [PreserveSig] int HandleMenuMsg(uint message, IntPtr wParam, IntPtr lParam);
+    }
+
+    [ComImport, Guid("bcfce0a0-ec17-11d0-8d10-00a0c90f2719"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IContextMenu3 {
+        [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint first, uint last, uint flags);
+        [PreserveSig] int InvokeCommand(IntPtr info);
+        [PreserveSig] int GetCommandString(uint id, uint flags, IntPtr reserved, IntPtr name, uint length);
+        [PreserveSig] int HandleMenuMsg(uint message, IntPtr wParam, IntPtr lParam);
+        [PreserveSig] int HandleMenuMsg2(uint message, IntPtr wParam, IntPtr lParam, ref IntPtr result);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -69,17 +86,29 @@ namespace ZLag {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetMenuString(IntPtr menu, uint id, StringBuilder text, int capacity, uint flags);
 
-        private static void ReadMenu(IntPtr menu, int depth, List<string> output) {
+        private static void NotifyMenu(IntPtr menu, IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3) {
+            const uint WmInitMenuPopup = 0x0307;
+            IntPtr result = IntPtr.Zero;
+            if (context3 != null) {
+                int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, new IntPtr(position), ref result);
+                if (hr >= 0) { return; }
+            }
+            if (context2 != null) { context2.HandleMenuMsg(WmInitMenuPopup, submenu, new IntPtr(position)); }
+        }
+
+        private static void ReadMenu(IntPtr menu, int depth, List<string> output, IContextMenu2 context2, IContextMenu3 context3) {
             int count = GetMenuItemCount(menu);
             if (count < 0) { throw new InvalidOperationException("GetMenuItemCount failed"); }
             for (uint i = 0; i < (uint)count; i++) {
                 var text = new StringBuilder(512);
                 GetMenuString(menu, i, text, text.Capacity, 0x400); // MF_BYPOSITION
                 string caption = text.ToString().Trim();
-                if (caption.Length == 0) { continue; }
-                output.Add(depth + "|" + caption);
+                if (caption.Length > 0) { output.Add(depth + "|" + caption); }
                 IntPtr submenu = GetSubMenu(menu, i);
-                if (submenu != IntPtr.Zero) { ReadMenu(submenu, depth + 1, output); }
+                if (submenu != IntPtr.Zero) {
+                    NotifyMenu(menu, submenu, (int)i, context2, context3);
+                    ReadMenu(submenu, depth + 1, output, context2, context3);
+                }
             }
         }
 
@@ -87,12 +116,15 @@ namespace ZLag {
             IntPtr menu = IntPtr.Zero;
             try {
                 var context = (IContextMenu)Marshal.GetObjectForIUnknown(contextPointer);
+                IContextMenu2 context2 = context as IContextMenu2;
+                IContextMenu3 context3 = context as IContextMenu3;
                 menu = CreatePopupMenu();
                 if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
                 int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0);
                 if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed"); }
+                NotifyMenu(menu, menu, 0, context2, context3);
                 var output = new List<string>();
-                ReadMenu(menu, 0, output);
+                ReadMenu(menu, 0, output, context2, context3);
                 return output.ToArray();
             } finally {
                 if (menu != IntPtr.Zero) { DestroyMenu(menu); }
@@ -119,7 +151,7 @@ namespace ZLag {
                 data.cKeys = 1;
                 data.aKeys = keysMemory;
 
-                Guid iid = new Guid("000214F4-0000-0000-C000-000000000046");
+                Guid iid = new Guid("000214E4-0000-0000-C000-000000000046");
                 hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
                 if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu failed: 0x" + hr.ToString("X8")); }
                 return ReadContextMenu(contextPointer);
