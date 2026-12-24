@@ -18,7 +18,7 @@ $failures = New-Object 'System.Collections.Generic.List[string]'
 # Save intent before mutation so subsequent runtime repair respects the selection,
 # even if Windows refuses one of the packages. This is not a success marker.
 $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
-New-Item -Path $ZlagKey -Force -ErrorAction Stop | Out-Null
+if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 New-ItemProperty -Path $ZlagKey -Name StoreRemoved -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
 New-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
 Write-Output "[Z-LAG] Removing Microsoft Store..."

@@ -147,7 +147,7 @@ if (-not $targetGuid) {
     # --- 6. Record the plan GUID so the context-menu tool re-activates the
     #        exact same plan later. ------------------------------------------
     try {
-        New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force -ErrorAction SilentlyContinue | Out-Null
+        if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Z-LAG-OS')) { New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force | Out-Null }
         New-ItemProperty -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Name 'MaxFpsPlanGuid' -Value $targetGuid -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
     } catch { }
 }

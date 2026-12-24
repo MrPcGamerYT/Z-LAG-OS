@@ -363,7 +363,7 @@ foreach ($path in ($paths | Where-Object { $_ } | Select-Object -Unique)) {
 }
 
 $marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
-New-Item -Path $marker -Force -ErrorAction SilentlyContinue | Out-Null
+if (-not (Test-Path -LiteralPath $marker)) { New-Item -Path $marker -Force | Out-Null }
 New-ItemProperty -Path $marker -Name 'OneDriveRemoved' -Value 1 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 New-ItemProperty -Path $marker -Name 'OneDriveRemovalDate' -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
 

@@ -466,7 +466,7 @@ New-Item -Path $edgeUpdate -Force -ErrorAction SilentlyContinue | Out-Null
 New-ItemProperty -Path $edgeUpdate -Name 'DoNotUpdateToEdgeWithChromium' -Value 1 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 
 $marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
-New-Item -Path $marker -Force -ErrorAction SilentlyContinue | Out-Null
+if (-not (Test-Path -LiteralPath $marker)) { New-Item -Path $marker -Force | Out-Null }
 New-ItemProperty -Path $marker -Name 'EdgeRemoved' -Value 1 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 New-ItemProperty -Path $marker -Name 'WebView2Removed' -Value 1 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 Remove-ItemProperty -Path $marker -Name 'WebView2Status' -ErrorAction SilentlyContinue

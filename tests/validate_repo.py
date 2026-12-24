@@ -810,6 +810,18 @@ def validate_choice_contract() -> None:
         fail("process_floor.ps1: blanket startup-entry wipe reintroduced")
 
 
+def validate_marker_key_preserved() -> None:
+    """New-Item -Force on an existing registry key erases every value in it."""
+    for path in (ROOT / "src" / "Executables").glob("*.ps1"):
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        names = set(re.findall(r"(?m)^\s*(\$\w+)\s*=\s*['\"]HKLM:\\SOFTWARE\\Z-LAG-OS['\"]", text))
+        names.add("'HKLM:\\SOFTWARE\\Z-LAG-OS'")
+        for line in text.splitlines():
+            match = re.match(r"\s*New-Item -Path (\S+) -Force", line)
+            if match and match.group(1) in names:
+                fail(f"{path.name} would erase the installer choices: {line.strip()}")
+
+
 def main() -> int:
     version = validate_metadata()
     validate_data_files()
@@ -833,6 +845,7 @@ def main() -> int:
     validate_defender_option_gating()
     validate_gpu_app_protection()
     validate_choice_contract()
+    validate_marker_key_preserved()
     yaml_note = f"{yaml_count} YAML files parsed; " if yaml_count else ""
     print(
         f"PASS: Z LAG OS v{version}; {task_count} sequential tasks; "
