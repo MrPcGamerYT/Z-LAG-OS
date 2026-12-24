@@ -1,0 +1,36 @@
+name: Context menu debug
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  checks: write
+jobs:
+  debug:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture installer diagnostics
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $output = & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./src/Executables/configure_zlag_context_menu.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $marker = Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue | Out-String
+          $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
+          $text = "EXIT=$code`n$output`nMARKER=$marker`nLOG=$log"
+          Write-Host $text
+          $body = @{
+            name = "context-menu-debug|$env:GITHUB_RUN_ID"
+            head_sha = $env:GITHUB_SHA
+            status = 'completed'
+            conclusion = 'neutral'
+            output = @{ title = 'Context menu installer diagnostics'; summary = 'Captured Windows output'; text = $text.Substring(0, [Math]::Min($text.Length, 60000)) }
+          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+            -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/check-runs" `
+            -Body ($body | ConvertTo-Json -Depth 4 -Compress) | Out-Null
+          exit $code
