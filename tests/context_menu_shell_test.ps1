@@ -92,7 +92,6 @@ namespace ZLag {
             if (context3 != null) {
                 int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, new IntPtr(position), ref result);
                 Console.WriteLine("DEBUG notify3 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
-                if (hr >= 0) { return; }
             }
             if (context2 != null) {
                 int hr = context2.HandleMenuMsg(WmInitMenuPopup, submenu, new IntPtr(position));
