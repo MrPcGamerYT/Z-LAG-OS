@@ -91,9 +91,13 @@ namespace ZLag {
             IntPtr result = IntPtr.Zero;
             if (context3 != null) {
                 int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, new IntPtr(position), ref result);
+                Console.WriteLine("DEBUG notify3 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
                 if (hr >= 0) { return; }
             }
-            if (context2 != null) { context2.HandleMenuMsg(WmInitMenuPopup, submenu, new IntPtr(position)); }
+            if (context2 != null) {
+                int hr = context2.HandleMenuMsg(WmInitMenuPopup, submenu, new IntPtr(position));
+                Console.WriteLine("DEBUG notify2 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
+            }
         }
 
         private static void ReadMenu(IntPtr menu, int depth, List<string> output, IContextMenu2 context2, IContextMenu3 context3) {
@@ -105,6 +109,7 @@ namespace ZLag {
                 string caption = text.ToString().Trim();
                 if (caption.Length > 0) { output.Add(depth + "|" + caption); }
                 IntPtr submenu = GetSubMenu(menu, i);
+                Console.WriteLine("DEBUG item caption='" + caption + "' submenu=" + submenu + " childCount=" + (submenu == IntPtr.Zero ? -1 : GetMenuItemCount(submenu)));
                 if (submenu != IntPtr.Zero) {
                     NotifyMenu(menu, submenu, (int)i, context2, context3);
                     ReadMenu(submenu, depth + 1, output, context2, context3);

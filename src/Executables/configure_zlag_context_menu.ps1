@@ -345,6 +345,12 @@ try {
         }
     }
     if (-not (Test-Path -LiteralPath $toolDestination -PathType Leaf)) { throw 'installed action script is missing: ' + $toolDestination }
+    Add-Type -Namespace ZLag -Name ContextMenuNative -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("shell32.dll")]
+        public static extern void SHChangeNotify(uint eventId, uint flags, System.IntPtr item1, System.IntPtr item2);
+'@
+    # SHCNE_ASSOCCHANGED: ask Explorer to invalidate its Shell registry cache.
+    [ZLag.ContextMenuNative]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
 } catch {
     Write-ZLagLog ('ERROR: menu registration verification failed: ' + $_.Exception.Message + ' STACK: ' + $_.ScriptStackTrace)
     Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 0 -Type DWord
