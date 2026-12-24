@@ -91,8 +91,9 @@ jobs:
                   @{ Name = 'NestedFolder'; Path = 'SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox\shell' }
               )
               foreach ($view in $registryViews) {
+                  $viewBase = [Microsoft.Win32.Registry]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
                   foreach ($root in $classRoots) {
-                      $base = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($root.Path, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
+                      $base = $viewBase.OpenSubKey($root.Path, $false)
                       if ($null -eq $base) {
                           $childLines += "CHILD view=$view root=$($root.Name) exists=False"
                           continue
@@ -100,13 +101,13 @@ jobs:
                       try {
                           $verbs = @($base.GetSubKeyNames())
                           if ($root.Name -eq 'CommandStore') {
-                              $parent = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
+                              $parent = $viewBase.OpenSubKey('SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox', $false)
                               $listed = if ($null -eq $parent) { '' } else { [string]$parent.GetValue('SubCommands', '') }
                               if ($null -ne $parent) { $parent.Close() }
                               $verbs = @($listed -split ';' | Where-Object { $_ })
                           }
                           foreach ($verb in $verbs) {
-                              $entry = $base.OpenSubKey($verb, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
+                              $entry = $base.OpenSubKey($verb, $false)
                               if ($null -eq $entry) {
                                   $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=False"
                                   continue
@@ -114,7 +115,7 @@ jobs:
                               try {
                                   $fallbackLabel = [string]$entry.GetValue('MUIVerb', '')
                                   $label = [string]$entry.GetValue('', $fallbackLabel)
-                                  $command = $entry.OpenSubKey('command', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
+                                  $command = $entry.OpenSubKey('command', $false)
                                   $commandDefault = if ($null -eq $command) { '' } else { [string]$command.GetValue('', '') }
                                   if ($null -ne $command) { $command.Close() }
                                   $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=True label=$label command=$commandDefault"
@@ -122,6 +123,7 @@ jobs:
                           }
                       } finally { $base.Close() }
                   }
+                  $viewBase.Close()
               }
           } catch {
               $childLines += "CHILD ENUMERATION ERROR=$($_.Exception.Message)"
@@ -146,6 +148,7 @@ jobs:
       - name: Verify the Shell context menu and subcommands
         shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
           $shellOutput = & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/context_menu_shell_test.ps1 2>&1 | Out-String
           $shellCode = $LASTEXITCODE
