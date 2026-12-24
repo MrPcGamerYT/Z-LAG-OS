@@ -46,5 +46,5 @@ jobs:
             --stop-timeout 30 docker.io/dockurr/windows:6.06
       - name: Install the playbook, restart and check
         run: |
-          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          sudo python3 -m pip install --quiet --break-system-packages pillow || sudo python3 -m pip install --quiet pillow
           sudo -E python3 tests/vm/monitor.py
