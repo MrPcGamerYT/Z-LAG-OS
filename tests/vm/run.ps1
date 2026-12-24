@@ -119,7 +119,7 @@ if ($stage -eq 2) {
         "menuBlocked=$([bool](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked').$id) " +
         "securityApp=$([bool](Get-AppxPackage -AllUsers *SecHealthUI*))"
     }
-    Check 'gamingPackages' { (Get-AppxPackage -AllUsers *Xbox*, *Gaming*).Name -join ' ' }
+    Check 'gamingPackages' { (Get-AppxPackage -AllUsers | Where-Object { $_.Name -match 'Xbox|Gaming' }).Name -join ' ' }
     Check 'toolbox' { [bool](Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -Filter '*Toolbox*') }
     Check 'dockTask' { (Get-ScheduledTask -TaskName 'Z-LAG Dock').State }
     Check 'playbookErrors' {
