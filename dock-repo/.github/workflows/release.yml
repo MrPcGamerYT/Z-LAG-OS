@@ -1,0 +1,30 @@
+name: Build and release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./build.ps1
+          Compress-Archive -Path ZLagDock.exe, assets, install.ps1, build.ps1, dock_policy.ps1, src, LICENSE -DestinationPath ZLagDock.zip
+          $hash = (Get-FileHash ZLagDock.zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content ZLagDock.zip.sha256 "$hash  ZLagDock.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZLagDock
+          path: ZLagDock.zip*
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ZLagDock.zip ZLagDock.zip.sha256 --title "Z LAG Dock $GITHUB_REF_NAME" --generate-notes
