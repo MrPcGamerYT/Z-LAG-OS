@@ -93,6 +93,12 @@ namespace ZLag {
         [PreserveSig] int HandleMenuMsg2(uint message, IntPtr wParam, IntPtr lParam, ref IntPtr result);
     }
 
+    [ComImport, Guid("FC4801A3-2BA9-11CF-A229-00AA003D7352"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IObjectWithSite {
+        [PreserveSig] int SetSite(IntPtr site);
+        [PreserveSig] int GetSite(ref Guid riid, out IntPtr site);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct DEFCONTEXTMENU {
         public IntPtr hwnd;
@@ -198,11 +204,32 @@ namespace ZLag {
             }
         }
 
-        private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string[] associations) {
+        private static IntPtr GetExplorerServiceProvider(object browser) {
+            if (browser == null) { throw new ArgumentNullException("browser"); }
+            IntPtr browserUnknown = Marshal.GetIUnknownForObject(browser);
+            try {
+                Guid iid = new Guid("6D5140C1-7436-11CE-8034-00AA006009FA");
+                IntPtr site;
+                int hr = Marshal.QueryInterface(browserUnknown, ref iid, out site);
+                if (hr < 0) { throw new InvalidOperationException("Explorer browser does not provide IServiceProvider: 0x" + hr.ToString("X8")); }
+                return site;
+            } finally {
+                Marshal.Release(browserUnknown);
+            }
+        }
+
+        private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string[] associations, object browser) {
             IntPtr contextPointer = IntPtr.Zero;
             IntPtr keysPointer = IntPtr.Zero;
+            IntPtr sitePointer = IntPtr.Zero;
+            IntPtr siteMenuPointer = IntPtr.Zero;
+            IObjectWithSite siteMenu = null;
             var associationKeys = new List<IntPtr>();
             try {
+                // Background registry verbs ask their host site for IFolderView
+                // when a cascade is initialized. Use the real Explorer site;
+                // without it Windows can empty an otherwise valid submenu.
+                sitePointer = GetExplorerServiceProvider(browser);
                 // A background menu is associated with its class keys, not merely
                 // with the folder object. Desktop Shell hosts include both the
                 // DesktopBackground and Directory\\Background associations.
@@ -231,26 +258,40 @@ namespace ZLag {
                 Guid iid = new Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719");
                 int hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
                 if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu(" + string.Join(",", associations) + ") failed: 0x" + hr.ToString("X8")); }
+                Guid siteInterface = new Guid("FC4801A3-2BA9-11CF-A229-00AA003D7352");
+                int siteQuery = Marshal.QueryInterface(contextPointer, ref siteInterface, out siteMenuPointer);
+                if (siteQuery >= 0) {
+                    siteMenu = (IObjectWithSite)Marshal.GetObjectForIUnknown(siteMenuPointer);
+                    int siteSet = siteMenu.SetSite(sitePointer);
+                    Console.WriteLine("DEBUG explorer site query=0x" + siteQuery.ToString("X8") + " set=0x" + siteSet.ToString("X8"));
+                } else {
+                    Console.WriteLine("DEBUG explorer site query=0x" + siteQuery.ToString("X8"));
+                }
                 return ReadContextMenu(contextPointer);
             } finally {
+                if (siteMenu != null) {
+                    try { siteMenu.SetSite(IntPtr.Zero); } catch { }
+                }
+                if (siteMenuPointer != IntPtr.Zero) { Marshal.Release(siteMenuPointer); }
+                if (sitePointer != IntPtr.Zero) { Marshal.Release(sitePointer); }
                 if (contextPointer != IntPtr.Zero) { Marshal.Release(contextPointer); }
                 if (keysPointer != IntPtr.Zero) { Marshal.FreeCoTaskMem(keysPointer); }
                 foreach (IntPtr associationKey in associationKeys) { RegCloseKey(associationKey); }
             }
         }
 
-        public static string[] GetDesktopMenu() {
+        public static string[] GetDesktopMenu(object browser) {
             IntPtr desktopPointer = IntPtr.Zero;
             try {
                 int hr = SHGetDesktopFolder(out desktopPointer);
                 if (hr < 0) { throw new InvalidOperationException("SHGetDesktopFolder failed: 0x" + hr.ToString("X8")); }
-                return QueryBackground(desktopPointer, IntPtr.Zero, new[] { "DesktopBackground", @"Directory\Background" });
+                return QueryBackground(desktopPointer, IntPtr.Zero, new[] { "DesktopBackground", @"Directory\Background" }, browser);
             } finally {
                 if (desktopPointer != IntPtr.Zero) { Marshal.Release(desktopPointer); }
             }
         }
 
-        public static string[] GetFolderMenu(string path) {
+        public static string[] GetFolderMenu(string path, object browser) {
             IntPtr desktopPointer = IntPtr.Zero;
             IntPtr folderPointer = IntPtr.Zero;
             IntPtr folderPidl = IntPtr.Zero;
@@ -265,7 +306,7 @@ namespace ZLag {
                 Guid shellFolder = new Guid("000214E6-0000-0000-C000-000000000046");
                 hr = desktop.BindToObject(folderPidl, IntPtr.Zero, ref shellFolder, out folderPointer);
                 if (hr < 0) { throw new InvalidOperationException("BindToObject failed: 0x" + hr.ToString("X8")); }
-                return QueryBackground(folderPointer, folderPidl, new[] { @"Directory\Background" });
+                return QueryBackground(folderPointer, folderPidl, new[] { @"Directory\Background" }, browser);
             } finally {
                 if (folderPidl != IntPtr.Zero) { Marshal.FreeCoTaskMem(folderPidl); }
                 if (folderPointer != IntPtr.Zero) { Marshal.Release(folderPointer); }
@@ -275,6 +316,29 @@ namespace ZLag {
     }
 }
 '@
+
+function Get-ExplorerBrowser {
+    $shell = New-Object -ComObject Shell.Application
+    $browser = $null
+    foreach ($window in $shell.Windows()) {
+        try {
+            if ($window.LocationURL -like 'file:*') { $browser = $window; break }
+        } catch { }
+    }
+    if ($null -eq $browser) {
+        Start-Process explorer.exe -ArgumentList $env:SystemRoot
+        Start-Sleep -Seconds 4
+        foreach ($window in $shell.Windows()) {
+            try {
+                if ($window.LocationURL -like 'file:*') { $browser = $window; break }
+            } catch { }
+        }
+    }
+    if ($null -eq $browser) { throw 'No File Explorer browser is available to supply the background menu site.' }
+    return ,$browser
+}
+
+$explorerBrowser = Get-ExplorerBrowser
 
 $expectedLabels = @(
     'GAME BOOST (One-Click)',
@@ -301,8 +365,8 @@ function Assert-ShellMenu {
     if ($missing.Count -gt 0) { throw "$Name submenu is missing: $($missing -join ', ')" }
 }
 
-$desktopItems = @([ZLag.ContextMenuShell]::GetDesktopMenu())
+$desktopItems = @([ZLag.ContextMenuShell]::GetDesktopMenu($explorerBrowser))
 Assert-ShellMenu -Name 'desktop' -Items $desktopItems
-$folderItems = @([ZLag.ContextMenuShell]::GetFolderMenu($env:SystemRoot))
+$folderItems = @([ZLag.ContextMenuShell]::GetFolderMenu($env:SystemRoot, $explorerBrowser))
 Assert-ShellMenu -Name 'folder background' -Items $folderItems
 Write-Host '::notice::Z LAG TOOLBOX Shell menu and all 12 submenu commands verified.'
