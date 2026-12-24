@@ -25,7 +25,7 @@ namespace ZLag {
         [PreserveSig] int BindToObject(IntPtr pidl, IntPtr pbc, ref Guid riid, out IntPtr value);
         [PreserveSig] int BindToStorage(IntPtr pidl, IntPtr pbc, ref Guid riid, out IntPtr value);
         [PreserveSig] int CompareIDs(IntPtr lParam, IntPtr pidl1, IntPtr pidl2);
-        [PreserveSig] int CreateViewObject(IntPtr hwnd, Guid riid, out IntPtr value);
+        [PreserveSig] int CreateViewObject(IntPtr hwnd, ref Guid riid, out IntPtr value);
         [PreserveSig] int GetAttributesOf(uint count, [MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls, ref uint attributes);
         [PreserveSig] int GetUIObjectOf(IntPtr hwnd, uint count, [MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls, ref Guid riid, IntPtr reserved, out IntPtr value);
         [PreserveSig] int GetDisplayNameOf(IntPtr pidl, uint flags, IntPtr name);
@@ -151,33 +151,15 @@ namespace ZLag {
         }
 
         private static string[] QueryBackground(IntPtr folderPointer, IntPtr folderPidl, string association) {
-            IntPtr associationKey = IntPtr.Zero;
-            IntPtr keysMemory = IntPtr.Zero;
             IntPtr contextPointer = IntPtr.Zero;
             try {
-                int hr = RegOpenKeyEx(HkeyClassesRoot, association, 0, KeyRead, out associationKey);
-                if (hr != 0) { throw new InvalidOperationException("RegOpenKeyEx failed for " + association + ": 0x" + hr.ToString("X8")); }
-                keysMemory = Marshal.AllocCoTaskMem(IntPtr.Size);
-                Marshal.WriteIntPtr(keysMemory, associationKey);
-
-                DEFCONTEXTMENU data = new DEFCONTEXTMENU();
-                data.hwnd = GetForegroundWindow();
-                data.pidlFolder = folderPidl;
-                data.psf = folderPointer;
-                data.cidl = 0;
-                data.apidl = IntPtr.Zero;
-                data.punkAssociationInfo = IntPtr.Zero;
-                data.cKeys = 1;
-                data.aKeys = keysMemory;
-
+                var folder = (IShellFolder)Marshal.GetObjectForIUnknown(folderPointer);
                 Guid iid = new Guid("000214E4-0000-0000-C000-000000000046");
-                hr = SHCreateDefaultContextMenu(ref data, ref iid, out contextPointer);
-                if (hr < 0) { throw new InvalidOperationException("SHCreateDefaultContextMenu failed: 0x" + hr.ToString("X8")); }
+                int hr = folder.CreateViewObject(GetForegroundWindow(), ref iid, out contextPointer);
+                if (hr < 0) { throw new InvalidOperationException("CreateViewObject(" + association + ") failed: 0x" + hr.ToString("X8")); }
                 return ReadContextMenu(contextPointer);
             } finally {
                 if (contextPointer != IntPtr.Zero) { Marshal.Release(contextPointer); }
-                if (keysMemory != IntPtr.Zero) { Marshal.FreeCoTaskMem(keysMemory); }
-                if (associationKey != IntPtr.Zero) { RegCloseKey(associationKey); }
             }
         }
 
