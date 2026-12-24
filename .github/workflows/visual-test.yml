@@ -15,7 +15,6 @@ permissions:
   checks: write
 jobs:
   screenshot:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +59,10 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Z-LAG-OS'
           New-Item $key -Force | Out-Null
           New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord -Force | Out-Null
-          $output = & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./src/Executables/configure_zlag_context_menu.ps1 2>&1 | Out-String
+          $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          Write-Host "HOST64=$([Environment]::Is64BitProcess)"
+          Write-Host "WINDOWS_PS64=$(& $windowsPowerShell -NoLogo -NoProfile -Command '[Environment]::Is64BitProcess')"
+          $output = & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./src/Executables/configure_zlag_context_menu.ps1 2>&1 | Out-String
           $code = $LASTEXITCODE
           $marker = Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String
           $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
@@ -83,7 +85,11 @@ jobs:
       - name: Verify the Shell context menu and subcommands
         shell: powershell
         run: |
-          try { ./tests/context_menu_shell_test.ps1 } catch {
+          $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          try {
+              & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/context_menu_shell_test.ps1
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } catch {
               Write-Host "::error::$(("$_ @ $($_.InvocationInfo.PositionMessage)") -replace '\r?\n', '%0A')"
               exit 1
           }
