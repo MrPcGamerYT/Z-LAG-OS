@@ -47,4 +47,8 @@ jobs:
       - name: Install the playbook, restart and check
         run: |
           sudo python3 -m pip install --quiet --break-system-packages pillow || sudo python3 -m pip install --quiet pillow
-          sudo -E python3 tests/vm/monitor.py
+          if ! sudo -E python3 tests/vm/monitor.py > monitor.log 2>&1; then
+            cat monitor.log
+            echo "::error::$( (tail -n 25 monitor.log; docker ps -a --format '{{.Status}}'; docker logs --tail 15 windows 2>&1) | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | tail -c 3500)"
+            exit 1
+          fi
