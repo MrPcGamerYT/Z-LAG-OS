@@ -461,13 +461,25 @@ def validate_context_menu_contract() -> None:
             fail(f"zlag_context_tools.ps1: action {action} missing from switch")
 
     entries = re.findall(r"Id\s*=\s*'([^']+)';\s*Label\s*=\s*'[^']+';\s*Action\s*=\s*'(\w+)'", menu)
-    if len(entries) < 12:
-        fail(f"configure_zlag_context_menu.ps1: expected >=12 menu entries, found {len(entries)}")
+    if len(entries) != 12:
+        fail(f"configure_zlag_context_menu.ps1: expected exactly 12 menu entries, found {len(entries)}")
     for entry_id, action in entries:
         if action not in actions:
             fail(f"menu entry {entry_id!r} references unknown action {action!r}")
+        if re.search(r"\s", entry_id):
+            fail(f"menu verb {entry_id!r} contains whitespace; SubCommands verbs must be stable tokens")
+        if not re.fullmatch(r"ZLAG\.Toolbox\.[A-Za-z0-9]+", entry_id):
+            fail(f"menu verb {entry_id!r} does not use the stable ZLAG.Toolbox namespace")
         if f"'{entry_id}'" not in reset:
             fail(f"reset_zlag_core.ps1 does not clean menu command {entry_id!r}")
+
+    if "Remove-ZLagRegistryDefault -Path $menuRoot" not in menu:
+        fail("configure_zlag_context_menu.ps1: cascade parent default is not removed")
+    if re.search(r"Set-ZLagRegistryValue[^\n]*\$menuRoot[^\n]*-Name\s+''", menu):
+        fail("configure_zlag_context_menu.ps1: cascade parent must not receive a default value")
+    for token in ("GetValueKind", "DoNotExpandEnvironmentNames", "ZLagContextMenuStatus"):
+        if token not in menu:
+            fail(f"configure_zlag_context_menu.ps1: missing strict registry verification token {token!r}")
 
     game_boost = next((entry_id for entry_id, action in entries if action == "GameBoost"), None)
     if not game_boost or entries[0][1] != "GameBoost":

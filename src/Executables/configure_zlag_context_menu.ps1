@@ -56,13 +56,34 @@ function Set-ZLagRegistryValue {
         [Parameter(Mandatory = $true)][ValidateSet('String', 'ExpandString', 'DWord')][string]$Type
     )
 
-    # -Force on an existing key would erase its values (and the installer choices).
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force -ErrorAction SilentlyContinue | Out-Null }
-    if ($Name -eq '') {
-        # Registry providers represent a key's unnamed/default value via Set-Item.
-        Set-Item -Path $Path -Value ([Environment]::ExpandEnvironmentVariables([string]$Value)) -Force -ErrorAction SilentlyContinue
-    } else {
-        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction SilentlyContinue | Out-Null
+    # Use the registry API directly: provider error suppression could otherwise
+    # leave a success marker behind after a failed menu write.
+    $match = [regex]::Match($Path, '^HKLM:\\(.+)$')
+    if (-not $match.Success) { throw 'Only HKLM registry paths are supported: ' + $Path }
+    $kind = [Microsoft.Win32.RegistryValueKind]$Type
+    $expected = $Value
+    if ($Name -eq '' -and $Type -ne 'DWord') {
+        $expected = [Environment]::ExpandEnvironmentVariables([string]$Value)
+    }
+    if ($Type -eq 'DWord') { $expected = [int]$Value }
+
+    $key = $null
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($match.Groups[1].Value)
+        if ($null -eq $key) { throw 'CreateSubKey returned null' }
+        $key.SetValue($Name, $expected, $kind)
+        $actualKind = $key.GetValueKind($Name)
+        if ($actualKind -ne $kind) { throw 'registry type read-back was ' + $actualKind }
+        $actual = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($Type -eq 'DWord') {
+            if ([int]$actual -ne [int]$expected) { throw 'registry value read-back did not match' }
+        } elseif ([string]$actual -cne [string]$expected) {
+            throw 'registry value read-back did not match'
+        }
+    } catch {
+        throw 'Could not write ' + $Path + ' value ' + $Name + ': ' + $_.Exception.Message
+    } finally {
+        if ($null -ne $key) { $key.Close() }
     }
 }
 
@@ -78,11 +99,26 @@ function Remove-ZLagRegistryDefault {
     $key = Get-Item -LiteralPath $Path -ErrorAction Stop
     try {
         $writable = $key.OpenSubKey('', $true)
-        if ($writable) {
-            try { $writable.DeleteValue('', $false) } finally { $writable.Close() }
-        }
+        if ($null -eq $writable) { throw 'Could not open registry key for writing: ' + $Path }
+        try {
+            $writable.DeleteValue('', $false)
+            if ($writable.GetValueNames() -contains '') { throw 'default value still exists' }
+        } finally { $writable.Close() }
     } finally { $key.Close() }
 }
+
+function Remove-ZLagRegistryKey {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        if (Test-Path -LiteralPath $Path) { throw 'Registry key still exists: ' + $Path }
+    }
+}
+
+# Clear any success marker from an earlier run before doing any work.
+$marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
+Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 0 -Type DWord
+Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'RUNNING' -Type String
 
 # ------------------------------------------------------------------------------
 # 1. Remove every artifact created by the previous visible Classic Sound menu.
@@ -117,10 +153,10 @@ $legacyCommandIds = @(
     'Z LAG TOOLBOX SOUND MANAGER',
     'Z LAG TOOLBOX VOLUME MIXER'
 )
-Remove-Item -Path 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell\ZLAG.ClassicSound' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -Path 'HKLM:\SOFTWARE\Classes\Directory\Background\shell\ZLAG.ClassicSound' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-ZLagRegistryKey -Path 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell\ZLAG.ClassicSound'
+Remove-ZLagRegistryKey -Path 'HKLM:\SOFTWARE\Classes\Directory\Background\shell\ZLAG.ClassicSound'
 foreach ($id in $legacyCommandIds) {
-    Remove-Item -Path (Join-Path $commandStore $id) -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ZLagRegistryKey -Path (Join-Path $commandStore $id)
 }
 
 # The old task created this all-user folder. Also remove per-user copies in case
@@ -187,13 +223,14 @@ function New-ZLagToolCommand {
     )
 
     $entryRoot = Join-Path $commandStore $Id
-    Remove-Item -LiteralPath $entryRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ZLagRegistryKey -Path $entryRoot
     # The key name is the verb; MUIVerb/default provide the user-facing label.
     # Keep the verb space-free for Shell versions that parse SubCommands strictly.
     Set-ZLagRegistryValue -Path $entryRoot -Name '' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'MUIVerb' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'Icon' -Value $Icon -Type ExpandString
-    $command = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action ' + $Action
+    # Command arguments containing spaces must be quoted as well as the file path.
+    $command = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $Action + '"'
     Set-ZLagRegistryValue -Path (Join-Path $entryRoot 'command') -Name '' -Value $command -Type String
 }
 
@@ -238,7 +275,7 @@ $oldMenuNames = @(
 )
 foreach ($shellRoot in $backgroundShellRoots) {
     foreach ($oldName in $oldMenuNames) {
-        Remove-Item -LiteralPath (Join-Path $shellRoot $oldName) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-ZLagRegistryKey -Path (Join-Path $shellRoot $oldName)
     }
 }
 
@@ -267,8 +304,10 @@ function Assert-ZLagMenuRegistration {
     $properties = Get-ItemProperty -LiteralPath $menuRoot -ErrorAction Stop
     if ($properties.MUIVerb -ne 'Z LAG TOOLBOX') { throw 'wrong menu label: ' + $menuRoot }
     if ($properties.SubCommands -ne $ExpectedSubCommands) { throw 'wrong SubCommands value: ' + $menuRoot }
-    $default = Get-ZLagRegistryDefault -Path $menuRoot
-    if ($null -ne $default -and [string]$default -ne '') { throw 'parent default must be unset: ' + $menuRoot }
+    $menuKey = Get-Item -LiteralPath $menuRoot -ErrorAction Stop
+    try {
+        if ($menuKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
+    } finally { $menuKey.Close() }
 
     foreach ($entry in $Entries) {
         $entryRoot = Join-Path $commandStore $entry.Id
@@ -278,15 +317,22 @@ function Assert-ZLagMenuRegistration {
         if ([string](Get-ZLagRegistryDefault -Path $entryRoot) -ne $entry.Label) { throw 'wrong default label: ' + $entry.Id }
         $commandRoot = Join-Path $entryRoot 'command'
         $command = [string](Get-ZLagRegistryDefault -Path $commandRoot)
-        if ($command -notlike '*zlag_context_tools.ps1*') { throw 'command does not target the installed action script: ' + $entry.Id }
-        if ($command -notmatch ([regex]::Escape('-Action ' + $entry.Action + '$'))) { throw 'wrong command action: ' + $entry.Id }
+        $expectedCommand = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $entry.Action + '"'
+        if ($command -cne $expectedCommand) { throw 'wrong command line for ' + $entry.Id + ': ' + $command }
     }
 }
 
-$marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
 try {
     foreach ($shellRoot in $backgroundShellRoots) {
         Assert-ZLagMenuRegistration -ShellRoot $shellRoot -MenuKey $menuKeyName -ExpectedSubCommands $subCommands -Entries $toolEntries
+        foreach ($id in $legacyCommandIds) {
+            if (Test-Path -LiteralPath (Join-Path $commandStore $id)) { throw 'stale command verb remains: ' + $id }
+        }
+        foreach ($oldName in $oldMenuNames) {
+            if ($oldName -ne $menuKeyName -and (Test-Path -LiteralPath (Join-Path $shellRoot $oldName))) {
+                throw 'stale menu key remains: ' + $oldName
+            }
+        }
     }
     if (-not (Test-Path -LiteralPath $toolDestination -PathType Leaf)) { throw 'installed action script is missing: ' + $toolDestination }
 } catch {
@@ -302,4 +348,3 @@ Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'OK' -T
 Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuDate' -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Type String
 
 Write-ZLagLog 'Z LAG TOOLBOX context menu registered and verified on desktop and folder backgrounds.'
-exit 0
