@@ -122,6 +122,12 @@ if ($stage -eq 2) {
     Check 'gamingPackages' { (Get-AppxPackage -AllUsers *Xbox*, *Gaming*).Name -join ' ' }
     Check 'toolbox' { [bool](Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -Filter '*Toolbox*') }
     Check 'dockTask' { (Get-ScheduledTask -TaskName 'Z-LAG Dock').State }
+    Check 'playbookErrors' {
+        $lines = Get-ChildItem "$env:ProgramData\AME\Logs", "$home_\cli" -Recurse -Include 'Log.yml', 'Output.txt' -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item $_.FullName "$results\ame-$($_.Directory.Name)-$($_.Name)" -Force; Select-String -LiteralPath $_.FullName -Pattern 'error|exception|failed' -Context 0, 2 }
+        if ($lines) { ($lines | Select-Object -First 12 | Out-String) } else { 'none' }
+    }
+    Check 'defenderService' { (Get-Service WinDefend).Status; (Get-MpComputerStatus).IsTamperProtected }
     Check 'settingsOpens' { Start-Process 'ms-settings:'; Start-Sleep 12; [bool](Get-Process SystemSettings -ErrorAction SilentlyContinue) }
     Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
     Check 'startMenuProcess' { [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue) }

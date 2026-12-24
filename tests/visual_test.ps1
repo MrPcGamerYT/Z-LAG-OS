@@ -232,8 +232,13 @@ Start-Sleep -Seconds 2
 $noArrow = -not (Get-Spot 'arrow')
 
 $notepad = Start-Process notepad.exe -PassThru
-Start-Sleep -Seconds 3
-[ZT]::ShowWindow($notepad.MainWindowHandle, 3) | Out-Null
+Start-Sleep -Seconds 5
+$window = $notepad.MainWindowHandle
+if ($notepad.HasExited -or $window -eq [IntPtr]::Zero) {
+    # Windows 11: notepad.exe hands over to the Store app.
+    $window = (Get-Process Notepad | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1).MainWindowHandle
+}
+[ZT]::ShowWindow($window, 3) | Out-Null
 Start-Sleep -Seconds 3
 Save-Screen 'maximized'
 # A maximized app gets the whole screen; the bottom edge brings the dock back.
@@ -334,6 +339,7 @@ Save-Screen 'settings'
 $settingsOpen = -not $settingsPage.HasExited
 Stop-Process -Id $settingsPage.Id -Force -ErrorAction SilentlyContinue
 $before = @(Get-Process ZLagDock).Id
+New-Item -ItemType Directory -Path (Join-Path $env:APPDATA 'Z-LAG') -Force | Out-Null
 Set-Content (Join-Path $env:APPDATA 'Z-LAG\settings.txt') 'size=85'
 Start-Sleep -Seconds 6
 $applied = [bool](Get-Process ZLagDock | Where-Object { $before -notcontains $_.Id }) -and -not [ZT]::IsWindowVisible($tray)
