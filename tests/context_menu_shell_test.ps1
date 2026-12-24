@@ -86,21 +86,20 @@ namespace ZLag {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetMenuString(IntPtr menu, uint id, StringBuilder text, int capacity, uint flags);
 
-        private static void NotifyMenu(IntPtr menu, IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3, int mode) {
+        private static void NotifyMenu(IntPtr submenu, int position, IContextMenu2 context2, IContextMenu3 context3) {
             const uint WmInitMenuPopup = 0x0117;
-            if (mode == 0) { return; }
             IntPtr result = IntPtr.Zero;
-            if ((mode & 1) != 0 && context2 != null) {
-                int hr = context2.HandleMenuMsg(WmInitMenuPopup, submenu, new IntPtr(position));
-                Console.WriteLine("DEBUG notify2 mode=" + mode + " submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
-            }
-            if ((mode & 2) != 0 && context3 != null) {
-                int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, new IntPtr(position), ref result);
-                Console.WriteLine("DEBUG notify3 mode=" + mode + " submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
+            IntPtr lParam = new IntPtr(position); // LOWORD(position), HIWORD(window-menu flag) = 0.
+            if (context3 != null) {
+                int hr = context3.HandleMenuMsg2(WmInitMenuPopup, submenu, lParam, ref result);
+                Console.WriteLine("DEBUG notify3 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
+            } else if (context2 != null) {
+                int hr = context2.HandleMenuMsg(WmInitMenuPopup, submenu, lParam);
+                Console.WriteLine("DEBUG notify2 submenu=" + submenu + " position=" + position + " hr=0x" + hr.ToString("X8"));
             }
         }
 
-        private static void ReadMenu(IntPtr menu, int depth, List<string> output, IContextMenu2 context2, IContextMenu3 context3, int mode) {
+        private static void ReadMenu(IntPtr menu, int depth, List<string> output, IContextMenu2 context2, IContextMenu3 context3) {
             int count = GetMenuItemCount(menu);
             if (count < 0) { throw new InvalidOperationException("GetMenuItemCount failed"); }
             for (uint i = 0; i < (uint)count; i++) {
@@ -110,16 +109,17 @@ namespace ZLag {
                 if (caption.Length > 0) { output.Add(depth + "|" + caption); }
                 IntPtr submenu = GetSubMenu(menu, i);
                 int before = submenu == IntPtr.Zero ? -1 : GetMenuItemCount(submenu);
-                output.Add("D|mode=" + mode + "|caption=" + caption + "|submenu=" + submenu + "|before=" + before);
+                output.Add("D|caption=" + caption + "|submenu=" + submenu + "|before=" + before);
                 if (submenu != IntPtr.Zero) {
-                    NotifyMenu(menu, submenu, (int)i, context2, context3, mode);
-                    output.Add("D|mode=" + mode + "|after=" + GetMenuItemCount(submenu));
-                    ReadMenu(submenu, depth + 1, output, context2, context3, mode);
+                    NotifyMenu(submenu, (int)i, context2, context3);
+                    output.Add("D|after=" + GetMenuItemCount(submenu));
+                    ReadMenu(submenu, depth + 1, output, context2, context3);
                 }
             }
         }
 
         private static string[] ReadContextMenu(IntPtr contextPointer) {
+            IntPtr menu = IntPtr.Zero;
             IntPtr context2Pointer = IntPtr.Zero;
             IntPtr context3Pointer = IntPtr.Zero;
             var output = new List<string>();
@@ -135,24 +135,18 @@ namespace ZLag {
                 if (hr3 >= 0) { context3 = (IContextMenu3)Marshal.GetObjectForIUnknown(context3Pointer); }
                 output.Add("D|query2=0x" + hr2.ToString("X8") + "|query3=0x" + hr3.ToString("X8"));
 
-                // mode 0: raw; 1: IContextMenu2; 2: IContextMenu3; 3: both.
-                for (int mode = 0; mode < 4; mode++) {
-                    IntPtr menu = CreatePopupMenu();
-                    try {
-                        if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
-                        // Request synchronous population of static cascading submenus.
-                        // CMF_SYNCCASCADEMENU | CMF_EXPLORE | CMF_ASYNCVERBSTATE |
-                        // CMF_INCLUDESTATIC = 0x1444.
-                        int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0x1444);
-                        if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed"); }
-                        output.Add("D|mode=" + mode + "|begin");
-                        ReadMenu(menu, 0, output, context2, context3, mode);
-                    } finally {
-                        if (menu != IntPtr.Zero) { DestroyMenu(menu); }
-                    }
-                }
+                menu = CreatePopupMenu();
+                if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
+                // CMF_EXPLORE | CMF_ASYNCVERBSTATE | CMF_SYNCCASCADEMENU = 0x1404.
+                // Query a static cascade synchronously, just as Explorer does.
+                int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0x1404);
+                if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed: 0x" + inserted.ToString("X8")); }
+                output.Add("D|inserted=" + inserted + "|begin");
+                NotifyMenu(menu, 0, context2, context3);
+                ReadMenu(menu, 0, output, context2, context3);
                 return output.ToArray();
             } finally {
+                if (menu != IntPtr.Zero) { DestroyMenu(menu); }
                 if (context3Pointer != IntPtr.Zero) { Marshal.Release(context3Pointer); }
                 if (context2Pointer != IntPtr.Zero) { Marshal.Release(context2Pointer); }
             }
@@ -226,7 +220,8 @@ $expectedLabels = @(
 function Assert-ShellMenu {
     param([string]$Name, [string[]]$Items)
     Write-Host ("::{0}::{1} menu: {2}" -f 'notice', $Name, ($Items -join ' | '))
-    if ($Items -notcontains '0|Z LAG TOOLBOX') { throw "$Name menu does not contain Z LAG TOOLBOX." }
+    $parents = @($Items | Where-Object { $_ -eq '0|Z LAG TOOLBOX' })
+    if ($parents.Count -ne 1) { throw "$Name menu must contain exactly one Z LAG TOOLBOX parent; found $($parents.Count)." }
     $childLabels = @($Items | Where-Object { $_ -match '^[1-9]\|' } | ForEach-Object { $_.Substring(2) })
     $missing = @($expectedLabels | Where-Object { $childLabels -notcontains $_ })
     if ($missing.Count -gt 0) { throw "$Name submenu is missing: $($missing -join ', ')" }
