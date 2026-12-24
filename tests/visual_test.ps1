@@ -72,6 +72,29 @@ Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | ForE
 Add-Type -Namespace ZLag -Name Shell -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindowEx(System.IntPtr p, System.IntPtr a, string c, string t);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
+    public delegate bool EnumWindowsProc(System.IntPtr w, System.IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc proc, System.IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int GetClassName(System.IntPtr w, System.Text.StringBuilder text, int max);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint pid);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr w, out Rect r);
+    public static string[] TaskbarWindows() {
+        var rows = new System.Collections.Generic.List<string>();
+        EnumWindows(delegate(System.IntPtr w, System.IntPtr p) {
+            var cls = new System.Text.StringBuilder(256);
+            GetClassName(w, cls, cls.Capacity);
+            string name = cls.ToString();
+            if (name == "Shell_TrayWnd" || name == "Shell_SecondaryTrayWnd") {
+                uint pid = 0;
+                GetWindowThreadProcessId(w, out pid);
+                Rect r;
+                GetWindowRect(w, out r);
+                rows.Add(name + "|" + w + "|pid=" + pid + "|visible=" + IsWindowVisible(w) + "|tray=" + (FindWindowEx(w, System.IntPtr.Zero, "TrayNotifyWnd", null) != System.IntPtr.Zero) + "|rect=" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom);
+            }
+            return true;
+        }, System.IntPtr.Zero);
+        return rows.ToArray();
+    }
 '@
 # Explorer's taskbar, not the dock's tray window of the same class.
 function Test-TaskbarVisible {
@@ -92,7 +115,8 @@ if (-not $autoStarted) { Get-DockTask | Start-ScheduledTask; Start-Sleep -Second
 $taskbarTrace = @()
 for ($i = 0; $i -lt 20; $i++) {
     $visible = Test-TaskbarVisible
-    $taskbarTrace += $visible
+    $windows = [ZLag.Shell]::TaskbarWindows()
+    $taskbarTrace += ("{0}[{1}]" -f $visible, ($windows -join ';'))
     if (-not $visible) { break }
     Start-Sleep -Milliseconds 500
 }
@@ -101,7 +125,8 @@ Save-Screen 'desktop'
 $task = [bool](Get-DockTask)
 $running = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
 $hidden = -not (Test-TaskbarVisible)
-$taskbarTrace += "finalHidden=$hidden"
+$finalWindows = [ZLag.Shell]::TaskbarWindows()
+$taskbarTrace += "finalHidden=$hidden windows=$($finalWindows -join ';')"
 $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name)
 $inPanel = $names -contains 'Z LAG Dock'
 $version = if (Test-Path "$dir\ZLagDock.exe") { (Get-Item "$dir\ZLagDock.exe").VersionInfo.FileVersion }
