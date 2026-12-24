@@ -40,6 +40,8 @@ jobs:
   runtimes:
     runs-on: windows-2022
     timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Download and install the runtimes
@@ -52,13 +54,30 @@ jobs:
       - name: Installer choices survive the context menu setup
         shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           $key = 'HKLM:\SOFTWARE\Z-LAG-OS'
           New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord | Out-Null
-          ./src/Executables/configure_zlag_context_menu.ps1
+          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord -Force | Out-Null
+          $output = & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./src/Executables/configure_zlag_context_menu.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $marker = Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String
+          $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
+          $text = "EXIT=$code`n$output`nMARKER=$marker`nLOG=$log"
+          Write-Host $text
+          $body = @{
+            name = "context-menu-installer|$env:GITHUB_RUN_ID|$env:GITHUB_RUN_ATTEMPT"
+            head_sha = $env:GITHUB_SHA
+            status = 'completed'
+            conclusion = 'neutral'
+            output = @{ title = 'Context menu installer diagnostics'; summary = 'Captured Windows output'; text = $text.Substring(0, [Math]::Min($text.Length, 60000)) }
+          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+            -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/check-runs" `
+            -Body ($body | ConvertTo-Json -Depth 4 -Compress) | Out-Null
+          if ($code -ne 0) { exit $code }
           $v = Get-ItemProperty $key
           if ($v.FxTaskbar -ne 1 -or -not $v.ZLagContextMenuDate) { Write-Host "::error::choices erased: $v"; exit 1 }
-          exit 0
       - name: Verify the Shell context menu and subcommands
         shell: powershell
         run: |
