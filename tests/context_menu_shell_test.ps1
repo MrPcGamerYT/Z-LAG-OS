@@ -140,9 +140,10 @@ namespace ZLag {
                     IntPtr menu = CreatePopupMenu();
                     try {
                         if (menu == IntPtr.Zero) { throw new InvalidOperationException("CreatePopupMenu failed"); }
-                        // Explorer's full menu enumeration includes static SubCommands.
-                        // CMF_EXPLORE | CMF_ASYNCVERBSTATE | CMF_INCLUDESTATIC = 0x444.
-                        int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0x444);
+                        // Request synchronous population of static cascading submenus.
+                        // CMF_SYNCCASCADEMENU | CMF_EXPLORE | CMF_ASYNCVERBSTATE |
+                        // CMF_INCLUDESTATIC = 0x1444.
+                        int inserted = context.QueryContextMenu(menu, 0, 1, 0x7fff, 0x1444);
                         if (inserted < 0) { throw new InvalidOperationException("QueryContextMenu failed"); }
                         output.Add("D|mode=" + mode + "|begin");
                         ReadMenu(menu, 0, output, context2, context3, mode);
