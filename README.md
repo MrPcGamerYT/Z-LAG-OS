@@ -140,23 +140,12 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
 
-**Z LAG Dock** is our own tool ([source](src/Executables/zlag_dock.cs), [tray](src/Executables/zlag_tray.cs), [notifications](src/Executables/zlag_notify.cs)) for Windows 10 and 11. It is compiled on your PC during setup, injects nothing and downloads nothing.
+**Z LAG Dock** is our own tool, developed in its own repository: [MrPcGamerYT/ZLagDock](https://github.com/MrPcGamerYT/ZLagDock). During setup the playbook downloads its latest release, checks the SHA-256 and installs it.
 
-| Option | Default | What you get |
-| :--- | :--- | :--- |
-| Z LAG Dock | ticked | Floating neon dock instead of the taskbar: Z start button, pinned and running apps, app tray icons, network/volume/battery, clock, neon notification popups and history. |
-| Neon File Explorer | ticked | Neon folder icons, see-through windows, violet title bar. The window is translucent, not blurred. |
-
-- It is built into Windows rather than listed as an app: no Start menu or Settings > Apps entry. It starts at every sign-in and restarts itself if it crashes.
-- Its settings are in **Control Panel > Appearance and Personalization > Z LAG Dock** ([source](src/Executables/zlag_settings.cs)): size, auto-hide, tray and status icons, recent files, File Explorer see-through, popup time, and Uninstall.
-- Windows' own taskbar and Start settings are hidden (Settings and Control Panel) while the dock is installed.
-- The Windows taskbar, popups and Windows 10 Start menu do not come back while it is installed, on any monitor. Uninstalling restores them.
-- On Windows 10, the Z button and the Windows key open our centred Windows 11 style Start menu ([source](src/Executables/zlag_start.cs)): search, pinned apps, all apps, recent files and power. Windows shortcuts like Win+E still work.
-- Notifications slide in at the bottom right in the neon style. Click the clock for the history and a calendar.
-- Calls, alarms, reminders from the Clock app, Windows system questions and security alerts keep the Windows popup, because their buttons are needed. A click on our card opens the app, not the exact message. If a Windows update ever makes notifications unreadable to the dock, Windows popups are switched back on.
-- Maximized apps use the whole screen: the dock slides away, and returns when you push the pointer to the bottom edge.
-- It hides in full-screen games. Scroll on the dock to change the volume; click the network icons for quick settings.
-- Right-click an app to pin, unpin or close it. The dock is on the main monitor only.
+- It replaces the Windows taskbar, Start menu and notification popups on Windows 10 and 11, and gives File Explorer the neon look.
+- It is built into Windows rather than listed as an app. Its settings, updates and Uninstall are in **Control Panel > Appearance and Personalization > Z LAG Dock**.
+- While it is installed, the Windows taskbar does not come back. Uninstalling restores it.
+- The download needs an internet connection. If it fails, the Windows taskbar stays and the setup report says so.
 
 **Desktop or laptop.** Both always run at maximum performance, including a laptop on battery. Expect much shorter battery life and more heat. Laptop firmware and GPU drivers may still limit power on battery.
 

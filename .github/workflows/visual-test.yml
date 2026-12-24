@@ -6,13 +6,7 @@ on:
       - .github/workflows/visual-test.yml
       - tests/visual_test.ps1
       - src/Executables/zlag_theme.ps1
-      - src/Executables/zlag_dock.cs
-      - src/Executables/zlag_tray.cs
-      - src/Executables/zlag_notify.cs
-      - src/Executables/zlag_start.cs
-      - src/Executables/zlag_settings.cs
-      - src/Executables/dock_policy.ps1
-      - src/Executables/build_dock.ps1
+      - src/Executables/install_dock.ps1
       - src/Executables/install_runtimes.ps1
       - src/Executables/configure_zlag_context_menu.ps1
 permissions:

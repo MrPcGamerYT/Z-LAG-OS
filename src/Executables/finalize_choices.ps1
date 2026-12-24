@@ -72,7 +72,8 @@ if ($hiddenPages.Count -gt 0) {
     Set-ZLagValue $visibility 'SettingsPageVisibility' ('hide:' + ($hiddenPages -join ';')) 'String'
 }
 # The dock replaces the taskbar and Start settings; added after the list above.
-if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice 'FxTaskbar')) { & (Join-Path $PSScriptRoot 'dock_policy.ps1') }
+$dockPolicy = Join-Path $env:ProgramFiles 'Z LAG\Dock\dock_policy.ps1'
+if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice 'FxTaskbar') -and (Test-Path -LiteralPath $dockPolicy)) { & $dockPolicy }
 
 # ---------------- 4. Keep guard: nothing the user kept may stay disabled ----------------
 $repaired = @()
