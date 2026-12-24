@@ -817,6 +817,9 @@ def validate_marker_key_preserved() -> None:
         names = set(re.findall(r"(?m)^\s*(\$\w+)\s*=\s*['\"]HKLM:\\SOFTWARE\\Z-LAG-OS['\"]", text))
         names.add("'HKLM:\\SOFTWARE\\Z-LAG-OS'")
         for line in text.splitlines():
+            # Helpers receive any key, including the marker key: always guard them.
+            if re.match(r"\s*New-Item -(?:Literal)?Path \$Path -Force", line):
+                fail(f"{path.name} recreates whatever key it is given: {line.strip()}")
             match = re.match(r"\s*New-Item -Path (\S+) -Force", line)
             if match and match.group(1) in names:
                 fail(f"{path.name} would erase the installer choices: {line.strip()}")

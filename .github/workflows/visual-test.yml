@@ -14,6 +14,7 @@ on:
       - src/Executables/dock_policy.ps1
       - src/Executables/build_dock.ps1
       - src/Executables/install_runtimes.ps1
+      - src/Executables/configure_zlag_context_menu.ps1
 permissions:
   contents: read
   checks: write
@@ -54,3 +55,13 @@ jobs:
           $out | ForEach-Object { Write-Host "::notice title=runtime::$_" }
           if ($out -match 'FAILED') { Write-Host "::error::$($out -match 'FAILED')"; exit 1 }
           if (-not (Test-Path "$env:SystemRoot\System32\d3dx9_43.dll")) { Write-Host '::error::DirectX missing'; exit 1 }
+      - name: Installer choices survive the context menu setup
+        shell: powershell
+        run: |
+          $key = 'HKLM:\SOFTWARE\Z-LAG-OS'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord | Out-Null
+          ./src/Executables/configure_zlag_context_menu.ps1
+          $v = Get-ItemProperty $key
+          if ($v.FxTaskbar -ne 1 -or -not $v.ZLagContextMenuDate) { Write-Host "::error::choices erased: $v"; exit 1 }
+          exit 0
