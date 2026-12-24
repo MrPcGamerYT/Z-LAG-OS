@@ -4,7 +4,7 @@
 //   --stop    ask the running copy to exit and put everything back
 //   --restore show the Windows taskbar again (if the dock was ever killed)
 // It restarts itself after a crash. Tray icons are in zlag_tray.cs, notification
-// popups and history in zlag_notify.cs.
+// popups and history in zlag_notify.cs, the Windows 10 Start menu in zlag_start.cs.
 // Nothing is injected into other programs. Compiled on the PC by zlag_theme.ps1
 // with the .NET Framework that ships with Windows, so it must stay C# 5.
 using System;
@@ -189,6 +189,8 @@ namespace ZLag
         private readonly ToolTip tip = new ToolTip();
         private TrayHost host;
         private Notifications notifications;
+        private StartMenu start;         // Windows 10 only
+        private WinKeyHook winKey;
         private readonly string layoutFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zlagdock-layout.txt");
         private readonly string pinFile = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Z-LAG\\dock-pins.txt");
@@ -548,6 +550,7 @@ namespace ZLag
             Taskbar.Show();   // first: nothing below may leave the PC without a taskbar
             if (host != null) { host.Dispose(); host = null; }
             if (notifications != null) { notifications.Dispose(); notifications = null; }
+            UseOwnStart(false);
             if (reserved && IsHandleCreated && !IsDisposed)
             {
                 Native.AppBarData data = BarData();
@@ -635,11 +638,29 @@ namespace ZLag
             if (hover != -1) { hover = -1; Draw(); }
         }
 
+        // Windows 11 already has a centred menu; Windows 10 gets ours.
+        private readonly string windowsStart = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Z-LAG\\start-windows.txt");
+
+        private void UseOwnStart(bool own)
+        {
+            if (own && Environment.OSVersion.Version.Build < 22000 && start == null)
+            {
+                start = new StartMenu(scale);
+                winKey = new WinKeyHook(delegate { BeginInvoke((MethodInvoker)delegate { if (start != null) { start.Toggle(); } }); });
+            }
+            else if (!own && start != null)
+            {
+                winKey.Dispose(); winKey = null;
+                start.Dispose(); start = null;
+            }
+        }
+
         private static void WinKey(byte with)
         {
-            Native.keybd_event(0x5B, 0, 0, IntPtr.Zero);
-            if (with != 0) { Native.keybd_event(with, 0, 0, IntPtr.Zero); Native.keybd_event(with, 0, 2, IntPtr.Zero); }
-            Native.keybd_event(0x5B, 0, 2, IntPtr.Zero);
+            Native.keybd_event(0x5B, 0, 0, WinKeyHook.Ours);
+            if (with != 0) { Native.keybd_event(with, 0, 0, WinKeyHook.Ours); Native.keybd_event(with, 0, 2, WinKeyHook.Ours); }
+            Native.keybd_event(0x5B, 0, 2, WinKeyHook.Ours);
         }
 
         private static void Start(string file)
@@ -673,7 +694,7 @@ namespace ZLag
                 if (host != null) { host.Click(item.Icon, e.Button == MouseButtons.Right, Cursor.Position); }
             }
             else if (e.Button == MouseButtons.Right) { ShowMenu(item); }
-            else if (item.Kind == "z") { WinKey(0); }
+            else if (item.Kind == "z") { if (start != null) { start.Toggle(); } else { WinKey(0); } }
             else if (item.Kind == "app")
             {
                 App app = item.App;
@@ -706,6 +727,19 @@ namespace ZLag
                 menu.Items.Add("Task Manager", null, delegate { Start("taskmgr.exe"); });
                 menu.Items.Add("Settings", null, delegate { Start("ms-settings:"); });
                 menu.Items.Add("File Explorer", null, delegate { Start("explorer.exe"); });
+                if (Environment.OSVersion.Version.Build < 22000)
+                {
+                    menu.Items.Add(start != null ? "Use Windows 10 Start menu" : "Use Z LAG Start menu", null, delegate
+                    {
+                        if (start != null)
+                        {
+                            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(windowsStart));
+                            File.WriteAllText(windowsStart, "");
+                            UseOwnStart(false);
+                        }
+                        else { File.Delete(windowsStart); UseOwnStart(true); }
+                    });
+                }
                 menu.Items.Add("Close Z LAG Dock", null, delegate { Application.ExitThread(); });
             }
             else if (item.Kind == "app")
@@ -755,6 +789,7 @@ namespace ZLag
             Show();
             host = new TrayHost();
             notifications = new Notifications(scale);
+            UseOwnStart(!File.Exists(windowsStart));
             Reserve();
             Taskbar.Hide();
             Tick();

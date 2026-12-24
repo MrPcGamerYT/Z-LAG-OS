@@ -8,7 +8,7 @@ foreach ($reference in 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'S
 $options.GenerateExecutable = $true
 $options.OutputAssembly = $Output
 $options.CompilerOptions = '/target:winexe /optimize /win32icon:"' + (Join-Path $PSScriptRoot 'Z_LAG_Theme\zlogo.ico') + '"'
-$sources = [string[]]@((Join-Path $PSScriptRoot 'zlag_dock.cs'), (Join-Path $PSScriptRoot 'zlag_tray.cs'), (Join-Path $PSScriptRoot 'zlag_notify.cs'))
+$sources = [string[]]@((Join-Path $PSScriptRoot 'zlag_dock.cs'), (Join-Path $PSScriptRoot 'zlag_tray.cs'), (Join-Path $PSScriptRoot 'zlag_notify.cs'), (Join-Path $PSScriptRoot 'zlag_start.cs'))
 $result = (New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($options, $sources)
 if ($result.Errors.HasErrors) {
     throw (($result.Errors | ForEach-Object { '{0}({1}): {2}' -f (Split-Path -Leaf $_.FileName), $_.Line, $_.ErrorText }) -join "`n")

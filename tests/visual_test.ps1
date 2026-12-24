@@ -140,6 +140,7 @@ public static class ZT {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(int f, int x, int y, int d, int e);
     [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
@@ -192,10 +193,37 @@ $trayInDock = [bool]$spot
 if ($spot) { [ZT]::Click($spot[0], $spot[1]); Start-Sleep -Seconds 2 }
 $trayClicked = Test-Path $clickFile
 Save-Screen 'trayicon'
+$startFile = Join-Path $env:TEMP 'zlagdock-start.txt'
+Set-Content $startFile ''
 $spot = Get-Spot 'z'
 [ZT]::Click($spot[0], $spot[1])
-Start-Sleep -Seconds 4
+Start-Sleep -Seconds 6
 Save-Screen 'startmenu'
+$ownStart = $true
+if ($build -lt 22000) {
+    # Windows 10: our centred menu, opened by the Z button and by the Windows key.
+    $first = @(Get-Content $startFile)[0]
+    $centred = $first -match 'apps=(\d+) left=(\d+) width=(\d+)' -and [int]$Matches[1] -gt 5 -and
+        [Math]::Abs([int]$Matches[2] + [int]$Matches[3] / 2 - [ZT]::GetSystemMetrics(0) / 2) -le 2
+    [ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    Set-Content $startFile ''
+    [ZT]::keybd_event(0x5B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x5B, 0, 2, [IntPtr]::Zero)
+    Start-Sleep -Seconds 4
+    $byKey = [bool](Select-String -Path $startFile -Pattern '^apps=' -Quiet)
+    Save-Screen 'startkey'
+    $before = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+    Add-Type -AssemblyName System.Windows.Forms
+    [Windows.Forms.SendKeys]::SendWait('notepad')
+    Start-Sleep -Seconds 2
+    Save-Screen 'startsearch'
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Seconds 4
+    $launched = @(Get-Process notepad -ErrorAction SilentlyContinue).Count -gt $before
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+    $ownStart = $centred -and $byKey -and $launched
+    Write-Host "::notice title=info13::start menu centred=$centred winKey=$byKey searchLaunch=$launched $first"
+}
 [ZT]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [ZT]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
 Start-Sleep -Seconds 2
 $spot = Get-Spot 'arrow'
@@ -286,7 +314,7 @@ Write-Host "::notice title=info11::bannerRestored=$bannerBack"
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
 Write-Host "::notice title=info4::hidden=$hiddenBefore trayShown=$traySeen trayHiddenAgain=$trayGone hiddenInFullScreen=$hiddenInGame backAfter=$backAfterGame restoredAfterStop=$restored trayIconInDock=$trayInDock trayIconClick=$trayClicked revivedAfterKill=$revived running=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue))"
-if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack)) {
+if (-not ($hiddenBefore -and $traySeen -and $trayGone -and $hiddenInGame -and $backAfterGame -and $restored -and $trayInDock -and $trayClicked -and $revived -and $autoStarted -and $bannerOff -and $popped -and $bannerBack -and $ownStart)) {
     Write-Host '::error::Z LAG Dock behaviour check failed'
 }
 Save-Screen 'stopped'
