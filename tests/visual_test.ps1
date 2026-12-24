@@ -1,10 +1,12 @@
 # CI only: apply the Z LAG look on a throwaway GitHub runner and screenshot it.
 # Never run this on your own PC.
 $ErrorActionPreference = 'Continue'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This test only runs on a GitHub Actions runner' }
+# ZLAG_VM: results folder inside a test virtual machine where the playbook is already installed.
+$installed = [bool]$env:ZLAG_VM
+if ($env:GITHUB_ACTIONS -ne 'true' -and -not $installed) { throw 'This test only runs on a GitHub Actions runner or test VM' }
 $root = Split-Path -Parent $PSScriptRoot
 $exec = Join-Path $root 'src/Executables'
-$out = Join-Path $root 'visual-output'
+$out = if ($installed) { $env:ZLAG_VM } else { Join-Path $root 'visual-output' }
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 
 function Save-Screen {
@@ -20,6 +22,7 @@ function Save-Screen {
     $path = Join-Path $out "$Name.jpg"
     $bitmap.Save($path, $codec, $quality)
     $graphics.Dispose(); $bitmap.Dispose()
+    if ($installed) { return }
     # Check-run output is readable through the API, so the image travels in pieces.
     $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
     $size = 60000
@@ -41,6 +44,7 @@ function Start-Desktop {
 $build = [Environment]::OSVersion.Version.Build
 Write-Host "::notice title=info::build $build, explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
 
+if (-not $installed) {
 New-Item -Path 'HKLM:\SOFTWARE\Z-LAG-OS' -Force | Out-Null
 foreach ($marker in 'FxTaskbar', 'FxExplorer') { Set-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' $marker 1 -Type DWord }
 $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -57,6 +61,7 @@ Start-Desktop
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
+}
 $wallpaper = "$env:SystemRoot\Web\Wallpaper\Z-LAG_WALLPAPER\Z-LAG_Desktop.jpg"
 Add-Type -Namespace ZLag -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool SystemParametersInfo(int action, int param, string value, int flags);'
 [ZLag.Native]::SystemParametersInfo(20, 0, $wallpaper, 3) | Out-Null
@@ -221,6 +226,9 @@ $game.Close()
 Start-Sleep -Seconds 2
 $backAfterGame = [ZT]::IsWindowVisible($dock)
 
+$bannerOff = $popped = $bannerBack = $true
+$quietChoice = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue).DisableNotifications -eq 1
+if (-not $quietChoice) {
 # Notifications: our popup instead of the Windows banner, then the history.
 $notifyFile = Join-Path $env:TEMP 'zlagdock-notify.txt'
 Set-Content $notifyFile ''
@@ -263,6 +271,7 @@ Save-Screen 'history'
 $database = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Notifications\wpndatabase.db'
 $errorLog = if (Test-Path $log) { (Get-Content $log -Raw) -replace '\s+', ' ' }
 Write-Host "::notice title=info10::database: $(Test-Path $database) bannerOff=$bannerOff popup=$popped $((Get-Content $notifyFile) -join '; ') $errorLog"
+}
 
 # Kill the dock like a crash: it must come back by itself.
 $exe = Join-Path $env:ProgramFiles 'Z LAG\Dock\ZLagDock.exe'
@@ -272,7 +281,7 @@ Start-Sleep -Seconds 8
 $revived = [bool](Get-Process ZLagDock | Where-Object { [ZT]::Dock($_.Id) -ne [IntPtr]::Zero })
 Start-Process $exe -ArgumentList '--stop' -Wait
 Start-Sleep -Seconds 3
-$bannerBack = $null -eq (Get-ItemProperty $bannerKey -ErrorAction SilentlyContinue).ShowBanner
+if (-not $quietChoice) { $bannerBack = $null -eq (Get-ItemProperty $bannerKey -ErrorAction SilentlyContinue).ShowBanner }
 Write-Host "::notice title=info11::bannerRestored=$bannerBack"
 Start-Sleep -Seconds 4
 $restored = [ZT]::IsWindowVisible($tray)
