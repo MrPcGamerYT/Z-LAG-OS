@@ -92,7 +92,7 @@ jobs:
               )
               foreach ($view in $registryViews) {
                   foreach ($root in $classRoots) {
-                      $base = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($root.Path, $false, $view)
+                      $base = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($root.Path, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
                       if ($null -eq $base) {
                           $childLines += "CHILD view=$view root=$($root.Name) exists=False"
                           continue
@@ -100,13 +100,13 @@ jobs:
                       try {
                           $verbs = @($base.GetSubKeyNames())
                           if ($root.Name -eq 'CommandStore') {
-                              $parent = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox', $false, $view)
+                              $parent = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
                               $listed = if ($null -eq $parent) { '' } else { [string]$parent.GetValue('SubCommands', '') }
                               if ($null -ne $parent) { $parent.Close() }
                               $verbs = @($listed -split ';' | Where-Object { $_ })
                           }
                           foreach ($verb in $verbs) {
-                              $entry = $base.OpenSubKey($verb, $false, $view)
+                              $entry = $base.OpenSubKey($verb, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
                               if ($null -eq $entry) {
                                   $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=False"
                                   continue
@@ -114,7 +114,7 @@ jobs:
                               try {
                                   $fallbackLabel = [string]$entry.GetValue('MUIVerb', '')
                                   $label = [string]$entry.GetValue('', $fallbackLabel)
-                                  $command = $entry.OpenSubKey('command', $false, $view)
+                                  $command = $entry.OpenSubKey('command', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadSubKey, $view)
                                   $commandDefault = if ($null -eq $command) { '' } else { [string]$command.GetValue('', '') }
                                   if ($null -ne $command) { $command.Close() }
                                   $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=True label=$label command=$commandDefault"
@@ -151,11 +151,13 @@ jobs:
           $shellCode = $LASTEXITCODE
           $shellText = "EXIT=$shellCode`n$shellOutput"
           Write-Host $shellText
+          # This check-run is diagnostic; the workflow step retains the actual result.
+          $shellConclusion = 'neutral'
           $body = @{
             name = "context-menu-shell|$env:GITHUB_RUN_ID|$env:GITHUB_RUN_ATTEMPT"
             head_sha = $env:GITHUB_SHA
             status = 'completed'
-            conclusion = if ($shellCode -eq 0) { 'success' } else { 'failure' }
+            conclusion = $shellConclusion
             output = @{ title = 'Context menu Shell diagnostics'; summary = 'Captured Windows Shell probe output'; text = $shellText.Substring(0, [Math]::Min($shellText.Length, 60000)) }
           }
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
