@@ -536,6 +536,15 @@ def validate_defender_option_gating() -> None:
     if "defender_guard.ps1" not in repair_task:
         fail("34_repairAppxRuntime.yml: defender_guard.ps1 is not wired in (orphaned)")
 
+    vm_test = (ROOT / "tests" / "vm" / "run.ps1").read_text(encoding="utf-8-sig")
+    for token in ("securityNotificationPolicies", "defender-disable", "Notification_Suppress",
+                  "SuppressRebootNotification", "ShowAlertWindow"):
+        if token not in vm_test:
+            fail(f"tests/vm/run.ps1: Windows security notification regression check missing {token!r}")
+    vm_monitor = (ROOT / "tests" / "vm" / "monitor.py").read_text(encoding="utf-8-sig")
+    if "CHECK securityNotificationPolicies = PASS" not in vm_monitor:
+        fail("tests/vm/monitor.py: VM completion must require the security notification check")
+
     upd = (EXECUTABLES / "add_update_hosts.ps1").read_text(encoding="utf-8-sig")
     if "0.0.0.0 download.microsoft.com" in upd:
         fail("add_update_hosts.ps1: download.microsoft.com blocks Defender signature downloads")

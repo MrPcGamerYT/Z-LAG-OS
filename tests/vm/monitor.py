@@ -77,5 +77,15 @@ for path in sorted((base / 'shared').glob('*')):
         for part in range(0, len(encoded), 60000):
             post(f'vmfile|{name}|{path.name}|{part // 60000}', encoded[part:part + 60000])
 ok = '  DONE' in tail(progress, 5)
+try:
+    progress_text = (base / 'shared' / 'progress.log').read_text(errors='replace')
+except OSError:
+    progress_text = ''
+# A completed VM is not enough: the security-specific policy check must have
+# passed in both the keep and remove scenarios.
+security_ok = 'CHECK securityNotificationPolicies = PASS' in progress_text
+if not security_ok:
+    print('security notification policy check missing or failed', flush=True)
+ok = ok and security_ok
 print('completed' if ok else 'did not complete', flush=True)
 raise SystemExit(0 if ok else 1)
