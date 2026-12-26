@@ -461,13 +461,26 @@ def validate_context_menu_contract() -> None:
             fail(f"zlag_context_tools.ps1: action {action} missing from switch")
 
     entries = re.findall(r"Id\s*=\s*'([^']+)';\s*Label\s*=\s*'[^']+';\s*Action\s*=\s*'(\w+)'", menu)
-    if len(entries) < 12:
-        fail(f"configure_zlag_context_menu.ps1: expected >=12 menu entries, found {len(entries)}")
+    if len(entries) != 12:
+        fail(f"configure_zlag_context_menu.ps1: expected exactly 12 menu entries, found {len(entries)}")
     for entry_id, action in entries:
         if action not in actions:
             fail(f"menu entry {entry_id!r} references unknown action {action!r}")
+        if re.search(r"\s", entry_id):
+            fail(f"menu verb {entry_id!r} contains whitespace; SubCommands verbs must be stable tokens")
+        if not re.fullmatch(r"ZLAG\.Toolbox\.[A-Za-z0-9]+", entry_id):
+            fail(f"menu verb {entry_id!r} does not use the stable ZLAG.Toolbox namespace")
         if f"'{entry_id}'" not in reset:
             fail(f"reset_zlag_core.ps1 does not clean menu command {entry_id!r}")
+
+    if "Remove-ZLagRegistryDefault -Path $menuRoot" not in menu:
+        fail("configure_zlag_context_menu.ps1: cascade parent default is not removed")
+    if re.search(r"Set-ZLagRegistryValue[^\n]*\$menuRoot[^\n]*-Name\s+''", menu):
+        fail("configure_zlag_context_menu.ps1: cascade parent must not receive a default value")
+    for token in ("GetValueKind", "DoNotExpandEnvironmentNames", "ZLagContextMenuStatus",
+                  "MultiSelectModel", "ImpliedSelectionModel"):
+        if token not in menu:
+            fail(f"configure_zlag_context_menu.ps1: missing strict registry verification token {token!r}")
 
     game_boost = next((entry_id for entry_id, action in entries if action == "GameBoost"), None)
     if not game_boost or entries[0][1] != "GameBoost":
@@ -486,17 +499,23 @@ def validate_defender_option_gating() -> None:
     keep path must be explicitly re-established (user-reported: kept Defender
     still broken - protections slow to load, Win10 + Win11)."""
     removal = (TASKS / "07_defenderAggressive.yml").read_text(encoding="utf-8-sig")
-    for token in ("DefenderRemoved", "DisableAntiSpyware", "DisableRealtimeMonitoring"):
+    for token in ("DefenderRemoved", "DisableAntiSpyware", "DisableRealtimeMonitoring",
+                  "Notification_Suppress", "SuppressRebootNotification", "gpupdate /force"):
         if token not in removal:
             fail(f"07_defenderAggressive.yml: option-gated removal must own {token!r}")
 
     notif = (TASKS / "15_notifications.yml").read_text(encoding="utf-8-sig")
-    if "Windows Defender Security Center" in _code_only(notif):
+    notif_code = _code_only(notif)
+    if "Windows Defender Security Center" in notif_code:
         fail("15_notifications.yml: Defender alert suppression leaked back into the unconditional task")
+    for token in ("Notification_Suppress", "SuppressRebootNotification"):
+        if token in notif_code:
+            fail(f"15_notifications.yml: Defender client notification suppression leaked into the generic task ({token!r})")
 
     push = (EXECUTABLES / "final_push.ps1").read_text(encoding="utf-8-sig")
-    if "DefenderRemoved" not in push:
-        fail("final_push.ps1: Windows-Security lockdown must be gated on the DefenderRemoved marker")
+    for token in ("DefenderRemoved", "Notification_Suppress", "SuppressRebootNotification"):
+        if token not in push:
+            fail(f"final_push.ps1: Windows-Security lockdown must be gated on the DefenderRemoved marker and include {token!r}")
 
     floor = (EXECUTABLES / "process_floor.ps1").read_text(encoding="utf-8-sig")
     if "DefenderRemoved" not in floor:
@@ -509,12 +528,22 @@ def validate_defender_option_gating() -> None:
     if not guard.is_file():
         fail("defender_guard.ps1: keep-path enforcement script missing")
     gtext = guard.read_text(encoding="utf-8-sig")
-    for token in ("DefenderRemoved", "Update-MpSignature", "wscsvc", "download.microsoft.com"):
+    for token in ("DefenderRemoved", "Update-MpSignature", "wscsvc", "download.microsoft.com",
+                  "Notification_Suppress", "SuppressRebootNotification"):
         if token not in gtext:
             fail(f"defender_guard.ps1: keep-path enforcement missing {token!r}")
     repair_task = (TASKS / "34_repairAppxRuntime.yml").read_text(encoding="utf-8-sig")
     if "defender_guard.ps1" not in repair_task:
         fail("34_repairAppxRuntime.yml: defender_guard.ps1 is not wired in (orphaned)")
+
+    vm_test = (ROOT / "tests" / "vm" / "run.ps1").read_text(encoding="utf-8-sig")
+    for token in ("securityNotificationPolicies", "defender-disable", "Notification_Suppress",
+                  "SuppressRebootNotification", "ShowAlertWindow"):
+        if token not in vm_test:
+            fail(f"tests/vm/run.ps1: Windows security notification regression check missing {token!r}")
+    vm_monitor = (ROOT / "tests" / "vm" / "monitor.py").read_text(encoding="utf-8-sig")
+    if "CHECK securityNotificationPolicies = PASS" not in vm_monitor:
+        fail("tests/vm/monitor.py: VM completion must require the security notification check")
 
     upd = (EXECUTABLES / "add_update_hosts.ps1").read_text(encoding="utf-8-sig")
     if "0.0.0.0 download.microsoft.com" in upd:

@@ -2,7 +2,7 @@ title: Finish removals, protect kept features and write the setup report
 privilege: TrustedInstaller
 actions:
   - !registryValue: {path: 'HKCU\Control Panel\Bluetooth', value: 'Notification Area Icon', type: REG_DWORD, data: '0', option: 'bluetooth-disable'}
-  - !writeStatus: {status: "Applying the Z LAG neon theme..."}
+  - !writeStatus: {status: "Applying the Z LAG dark appearance and icons..."}
   - !powerShell:
       command: '.\zlag_theme.ps1'
       exeDir: true

@@ -96,6 +96,44 @@ if ($stage -eq 2) {
     Snapshot 'after'
     $marker = Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -ErrorAction SilentlyContinue
     Check 'markers' { ($marker.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ' }
+
+    # Verify the security-specific policies independently of the generic
+    # notification choice. The remove VM uses notifications-off; keep uses
+    # notifications-keep in the workflow matrix.
+    $vmOptions = @((Get-Content "$home_\options.txt" -Raw).Trim() -split '\s+')
+    $defenderRemoved = $vmOptions -contains 'defender-disable'
+    $securityNotificationPolicies = @(
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableEnhancedNotifications'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableEnhancedNotifications'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration'; Name = 'Notification_Suppress'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration'; Name = 'SuppressRebootNotification'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting'; Name = 'DisableEnhancedNotifications'; Removed = '1'; Suppressed = '1' },
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'; Name = 'ShowAlertWindow'; Removed = '0'; Suppressed = '0' }
+    )
+    $securityNotificationRows = @()
+    $securityNotificationFailures = @()
+    foreach ($policy in $securityNotificationPolicies) {
+        $value = $null
+        if (Test-Path -LiteralPath $policy.Path) {
+            $item = Get-ItemProperty -LiteralPath $policy.Path -ErrorAction SilentlyContinue
+            if ($null -ne $item) {
+                $property = $item.PSObject.Properties[$policy.Name]
+                if ($null -ne $property) { $value = $property.Value }
+            }
+        }
+        $actual = if ($null -eq $value) { 'absent' } else { [string]$value }
+        $securityNotificationRows += "$($policy.Name)=$actual"
+        $expected = if ($defenderRemoved) { $policy.Removed } else { $null }
+        if (($defenderRemoved -and $actual -ne $expected) -or (-not $defenderRemoved -and $actual -eq $policy.Suppressed)) {
+            $securityNotificationFailures += "$($policy.Path)\$($policy.Name)=$actual"
+        }
+    }
+    Check 'securityNotificationPolicies' {
+        if ($securityNotificationFailures.Count -gt 0) { 'FAIL: ' + ($securityNotificationFailures -join '; ') }
+        else { 'PASS: ' + ($securityNotificationRows -join ' ') }
+    }
     Check 'dockStartedByItself' { [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue) }
     Check 'dockError' { if (Test-Path "$env:TEMP\zlagdock.log") { Get-Content "$env:TEMP\zlagdock.log" -Raw } else { 'none' } }
     Check 'explorerRunning' { [bool](Get-Process explorer -ErrorAction SilentlyContinue) }

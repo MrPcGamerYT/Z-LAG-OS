@@ -3,7 +3,7 @@
 [![License: Use Only](https://img.shields.io/badge/License-Proprietary%20%2F%20Use--Only-red.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d7.svg)](https://www.microsoft.com/windows)
 [![Framework: AME Wizard](https://img.shields.io/badge/Framework-AME%20Wizard-orange.svg)](https://ameliorated.io/)
-[![Version: 6.0](https://img.shields.io/badge/Version-6.0-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
+[![Version: 6.2](https://img.shields.io/badge/Version-6.2-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
 [![Build: Stable](https://img.shields.io/badge/Build-Stable-brightgreen.svg)]()
 
 > **Maximum FPS. Zero Lag. No Bloat.** A performance-first AME Wizard playbook engineered for competitive gaming, Android emulators (BlueStacks / MSI App Player / LDPlayer), and low-end hardware — universal for **Windows 10 and Windows 11**.
@@ -138,11 +138,11 @@ After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with
 
 **Edge and WebView2 are always removed.** If you choose "None" for the browser, the PC has no web browser. Apps that need WebView2 will not work without it.
 
-**Z LAG Neon theme** (always applied): blue-violet accent on Start, taskbar and window borders, dark mode, Z LAG wallpaper and lock screen, dark cursor, custom notification and device sounds, a neon system drive icon. Re-apply it any time from Settings > Personalization > Themes.
+**Dark black appearance** (always applied): dark mode for Windows and apps, the Z LAG wallpaper and lock screen, neutral black-grey accents, dark cursor, custom notification and device sounds, and Windows 11-style Z LAG folder and system drive icons using the Playbook Z artwork.
 
 **Z LAG Dock** is our own tool, developed in its own repository: [MrPcGamerYT/ZLagDock](https://github.com/MrPcGamerYT/ZLagDock). During setup the playbook downloads its latest release, checks the SHA-256 and installs it.
 
-- It replaces the Windows taskbar, Start menu and notification popups on Windows 10 and 11, and gives File Explorer the neon look.
+- It replaces the Windows taskbar, Start menu and notification popups on Windows 10 and 11.
 - It is built into Windows rather than listed as an app. Its settings, updates and Uninstall are in **Control Panel > Appearance and Personalization > Z LAG Dock**.
 - While it is installed, the Windows taskbar does not come back. Uninstalling restores it.
 - The download needs an internet connection. If it fails, the Windows taskbar stays and the setup report says so.
@@ -284,6 +284,21 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 ---
 
 ## 📜 Changelog
+
+<details>
+<summary><b>v6.2 — Dark appearance and security notification fix</summary>
+
+- Restored the dark-black appearance and added Windows 11-style Z LAG folder and drive icons using the Playbook Z artwork
+- Windows Security and Defender notifications are suppressed only when Defender removal is selected; keeping Defender restores the alerts
+- Preserved the existing notification and device WAV sound effects
+</details>
+
+<details>
+<summary><b>v6.1 — Reliable Toolbox background menu</summary>
+
+- Fixed the background context-menu cascade so the Toolbox appears once with all 12 commands on desktop and folder backgrounds
+- Added strict registry write/read-back checks and Windows Shell verification for the single parent and submenu labels
+</details>
 
 <details>
 <summary><b>v6.0 — Your choice for every removal</b></summary>
@@ -472,4 +487,4 @@ Written permission from the copyright owner (**MR.PC GAMER / Z-LAG Community**) 
 **⭐ Star this repo if you got an FPS boost!**
 
 ---
-*Z LAG OS v6.0 — Zero Lag, Max Performance. Built for gamers, by gamers.*
+*Z LAG OS v6.2 — Zero Lag, Max Performance. Built for gamers, by gamers.*

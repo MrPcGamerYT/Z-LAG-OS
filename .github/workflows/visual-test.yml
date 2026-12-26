@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/visual-test.yml
       - tests/visual_test.ps1
+      - tests/context_menu_shell_test.ps1
       - src/Executables/zlag_theme.ps1
       - src/Executables/install_dock.ps1
       - src/Executables/install_runtimes.ps1
@@ -40,6 +41,8 @@ jobs:
   runtimes:
     runs-on: windows-2022
     timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Download and install the runtimes
@@ -52,10 +55,118 @@ jobs:
       - name: Installer choices survive the context menu setup
         shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           $key = 'HKLM:\SOFTWARE\Z-LAG-OS'
           New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord | Out-Null
-          ./src/Executables/configure_zlag_context_menu.ps1
+          New-ItemProperty $key -Name FxTaskbar -Value 1 -PropertyType DWord -Force | Out-Null
+          $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          Write-Host "HOST64=$([Environment]::Is64BitProcess)"
+          Write-Host "WINDOWS_PS64=$(& $windowsPowerShell -NoLogo -NoProfile -Command '[Environment]::Is64BitProcess')"
+          $output = & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./src/Executables/configure_zlag_context_menu.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $marker = Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String
+          $log = Get-Content 'C:\ProgramData\Z-LAG-OS\context_menu.log' -Tail 100 -ErrorAction SilentlyContinue | Out-String
+          $commandKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost'
+          $parentKey = 'HKLM\SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox'
+          $commandProperty = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\ZLAG.Toolbox.GameBoost\command' -ErrorAction SilentlyContinue | Out-String
+          $builtinKey = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\Windows.notepad'
+          $registryDiagnostics = @(
+              "HOST64=$([Environment]::Is64BitProcess)",
+              "INSTALLER64=$(& $windowsPowerShell -NoLogo -NoProfile -Command '[Environment]::Is64BitProcess')",
+              "BUILTIN64=$(& reg query $builtinKey /s /reg:64 2>&1 | Out-String)",
+              "BUILTIN32=$(& reg query $builtinKey /s /reg:32 2>&1 | Out-String)",
+              "COMMANDPROPERTY=$commandProperty",
+              "COMMAND64=$(& reg query $commandKey /reg:64 2>&1 | Out-String)",
+              "COMMANDDEFAULT=$(& reg query ($commandKey + '\command') /ve /reg:64 2>&1 | Out-String)",
+              "COMMAND32=$(& reg query $commandKey /reg:32 2>&1 | Out-String)",
+              "PARENT64=$(& reg query $parentKey /reg:64 2>&1 | Out-String)",
+              "PARENT32=$(& reg query $parentKey /reg:32 2>&1 | Out-String)"
+          )
+          $childLines = @()
+          try {
+              $registryViews = @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)
+              $classRoots = @(
+                  @{ Name = 'CommandStore'; Path = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell' },
+                  @{ Name = 'NestedLegacyDesktop'; Path = 'SOFTWARE\Classes\DesktopBackground\shell\ZLAG.Toolbox\shell' },
+                  @{ Name = 'NestedShared'; Path = 'SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox\shell' }
+              )
+              foreach ($view in $registryViews) {
+                  $viewBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+                  foreach ($root in $classRoots) {
+                      $base = $viewBase.OpenSubKey($root.Path, $false)
+                      if ($null -eq $base) {
+                          $childLines += "CHILD view=$view root=$($root.Name) exists=False"
+                          continue
+                      }
+                      try {
+                          $verbs = @($base.GetSubKeyNames())
+                          if ($root.Name -eq 'CommandStore') {
+                              $parent = $viewBase.OpenSubKey('SOFTWARE\Classes\Directory\Background\shell\ZLAG.Toolbox', $false)
+                              $listed = if ($null -eq $parent) { '' } else { [string]$parent.GetValue('SubCommands', '') }
+                              if ($null -ne $parent) { $parent.Close() }
+                              $verbs = @($listed -split ';' | Where-Object { $_ })
+                          }
+                          foreach ($verb in $verbs) {
+                              $entry = $base.OpenSubKey($verb, $false)
+                              if ($null -eq $entry) {
+                                  $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=False"
+                                  continue
+                              }
+                              try {
+                                  $fallbackLabel = [string]$entry.GetValue('MUIVerb', '')
+                                  $label = [string]$entry.GetValue('', $fallbackLabel)
+                                  $command = $entry.OpenSubKey('command', $false)
+                                  $commandDefault = if ($null -eq $command) { '' } else { [string]$command.GetValue('', '') }
+                                  if ($null -ne $command) { $command.Close() }
+                                  $model = [string]$entry.GetValue('MultiSelectModel', '')
+                                  $implied = [string]$entry.GetValue('ImpliedSelectionModel', '')
+                                  $childLines += "CHILD view=$view root=$($root.Name) verb=$verb exists=True label=$label model=$model implied=$implied command=$commandDefault"
+                              } finally { $entry.Close() }
+                          }
+                      } finally { $base.Close() }
+                  }
+                  $viewBase.Close()
+              }
+          } catch {
+              $childLines += "CHILD ENUMERATION ERROR=$($_.Exception.Message)"
+          }
+          $registryText = (($registryDiagnostics + $childLines) -join [Environment]::NewLine)
+          $text = "EXIT=$code`n$output`nMARKER=$marker`nLOG=$log`nREGISTRY=$registryText"
+          Write-Host $text
+          $body = @{
+            name = "context-menu-installer|$env:GITHUB_RUN_ID|$env:GITHUB_RUN_ATTEMPT"
+            head_sha = $env:GITHUB_SHA
+            status = 'completed'
+            conclusion = 'neutral'
+            output = @{ title = 'Context menu installer diagnostics'; summary = 'Captured Windows output'; text = $text.Substring(0, [Math]::Min($text.Length, 60000)) }
+          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+            -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/check-runs" `
+            -Body ($body | ConvertTo-Json -Depth 4 -Compress) | Out-Null
+          if ($code -ne 0) { exit $code }
           $v = Get-ItemProperty $key
           if ($v.FxTaskbar -ne 1 -or -not $v.ZLagContextMenuDate) { Write-Host "::error::choices erased: $v"; exit 1 }
-          exit 0
+      - name: Verify the Shell context menu and subcommands
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          $shellOutput = & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/context_menu_shell_test.ps1 2>&1 | Out-String
+          $shellCode = $LASTEXITCODE
+          $shellText = "EXIT=$shellCode`n$shellOutput"
+          Write-Host $shellText
+          # This check-run is diagnostic; the workflow step retains the actual result.
+          $shellConclusion = 'neutral'
+          $body = @{
+            name = "context-menu-shell|$env:GITHUB_RUN_ID|$env:GITHUB_RUN_ATTEMPT"
+            head_sha = $env:GITHUB_SHA
+            status = 'completed'
+            conclusion = $shellConclusion
+            output = @{ title = 'Context menu Shell diagnostics'; summary = 'Captured Windows Shell probe output'; text = $shellText.Substring(0, [Math]::Min($shellText.Length, 60000)) }
+          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+            -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/check-runs" `
+            -Body ($body | ConvertTo-Json -Depth 4 -Compress) | Out-Null
+          if ($shellCode -ne 0) { exit $shellCode }

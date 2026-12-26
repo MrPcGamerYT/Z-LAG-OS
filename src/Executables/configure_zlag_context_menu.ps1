@@ -56,15 +56,75 @@ function Set-ZLagRegistryValue {
         [Parameter(Mandatory = $true)][ValidateSet('String', 'ExpandString', 'DWord')][string]$Type
     )
 
-    # -Force on an existing key would erase its values (and the installer choices).
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force -ErrorAction SilentlyContinue | Out-Null }
-    if ($Name -eq '') {
-        # Registry providers represent a key's unnamed/default value via Set-Item.
-        Set-Item -Path $Path -Value ([Environment]::ExpandEnvironmentVariables([string]$Value)) -Force -ErrorAction SilentlyContinue
-    } else {
-        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction SilentlyContinue | Out-Null
+    # Use the registry API directly: provider error suppression could otherwise
+    # leave a success marker behind after a failed menu write.
+    $kind = [Microsoft.Win32.RegistryValueKind]$Type
+    $expected = $Value
+    if ($Name -eq '' -and $Type -ne 'DWord') {
+        $expected = [Environment]::ExpandEnvironmentVariables([string]$Value)
+    }
+    if ($Type -eq 'DWord') { $expected = [int]$Value }
+
+    $key = $null
+    try {
+        if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Only HKLM registry paths are supported: ' + $Path
+        }
+        $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($Path.Substring(6))
+        if ($null -eq $key) { throw 'CreateSubKey returned null' }
+        $key.SetValue($Name, $expected, $kind)
+        $actualKind = $key.GetValueKind($Name)
+        if ($actualKind -ne $kind) { throw 'registry type read-back was ' + $actualKind }
+        $actual = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($Type -eq 'DWord') {
+            if ([int]$actual -ne [int]$expected) { throw 'registry value read-back did not match' }
+        } elseif ([string]$actual -cne [string]$expected) {
+            throw 'registry value read-back did not match'
+        }
+    } catch {
+        throw 'Could not write ' + $Path + ' value ' + $Name + ': ' + $_.Exception.Message
+    } finally {
+        if ($null -ne $key) { $key.Close() }
     }
 }
+
+function Get-ZLagRegistryDefault {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $Path
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Path.Substring(6), $false)
+    if ($null -eq $key) { throw 'Registry key could not be opened: ' + $Path }
+    try { $value = $key.GetValue('') } finally { $key.Close() }
+    return $value
+}
+
+function Remove-ZLagRegistryDefault {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $Path
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Path.Substring(6), $true)
+    if ($null -eq $key) { throw 'Registry key could not be opened for writing: ' + $Path }
+    try {
+        $key.DeleteValue('', $false)
+        if ($key.GetValueNames() -contains '') { throw 'default value still exists' }
+    } finally { $key.Close() }
+}
+
+function Remove-ZLagRegistryKey {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        if (Test-Path -LiteralPath $Path) { throw 'Registry key still exists: ' + $Path }
+    }
+}
+
+# Clear any success marker from an earlier run before doing any work.
+$marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
+Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 0 -Type DWord
+Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'RUNNING' -Type String
 
 # ------------------------------------------------------------------------------
 # 1. Remove every artifact created by the previous visible Classic Sound menu.
@@ -83,12 +143,26 @@ $legacyCommandIds = @(
     'ZLAG.Tools.FlushDns',
     'ZLAG.Tools.RestartExplorer',
     'ZLAG.Tools.Sound',
-    'ZLAG.Tools.Mixer'
+    'ZLAG.Tools.Mixer',
+    # Previous releases used display labels as CommandStore verb names. Remove
+    # those malformed entries when upgrading to stable, space-free verb IDs.
+    'Z LAG TOOLBOX GAME BOOST',
+    'Z LAG TOOLBOX RAM TRIM',
+    'Z LAG TOOLBOX STANDBY CLEAR',
+    'Z LAG TOOLBOX TEMP CLEAN',
+    'Z LAG TOOLBOX RECYCLE BIN',
+    'Z LAG TOOLBOX FLUSH DNS',
+    'Z LAG TOOLBOX PING TEST',
+    'Z LAG TOOLBOX MAX FPS POWER',
+    'Z LAG TOOLBOX SYSTEM INFO',
+    'Z LAG TOOLBOX RESTART EXPLORER',
+    'Z LAG TOOLBOX SOUND MANAGER',
+    'Z LAG TOOLBOX VOLUME MIXER'
 )
-Remove-Item -Path 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell\ZLAG.ClassicSound' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -Path 'HKLM:\SOFTWARE\Classes\Directory\Background\shell\ZLAG.ClassicSound' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-ZLagRegistryKey -Path 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell\ZLAG.ClassicSound'
+Remove-ZLagRegistryKey -Path 'HKLM:\SOFTWARE\Classes\Directory\Background\shell\ZLAG.ClassicSound'
 foreach ($id in $legacyCommandIds) {
-    Remove-Item -Path (Join-Path $commandStore $id) -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ZLagRegistryKey -Path (Join-Path $commandStore $id)
 }
 
 # The old task created this all-user folder. Also remove per-user copies in case
@@ -155,13 +229,18 @@ function New-ZLagToolCommand {
     )
 
     $entryRoot = Join-Path $commandStore $Id
-    Remove-Item -Path $entryRoot -Recurse -Force -ErrorAction SilentlyContinue
-    # Set both the unnamed value and MUIVerb so every Explorer build uses the
-    # clean user-facing label. CommandStore key names also contain spaces only.
+    Remove-ZLagRegistryKey -Path $entryRoot
+    # The key name is the verb; MUIVerb/default provide the user-facing label.
+    # Keep the verb space-free for Shell versions that parse SubCommands strictly.
     Set-ZLagRegistryValue -Path $entryRoot -Name '' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'MUIVerb' -Value $Label -Type String
     Set-ZLagRegistryValue -Path $entryRoot -Name 'Icon' -Value $Icon -Type ExpandString
-    $command = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action ' + $Action
+    # These verbs are used only from background menus (zero selected items).
+    # Explicit selection metadata prevents Explorer from filtering the cascade.
+    Set-ZLagRegistryValue -Path $entryRoot -Name 'MultiSelectModel' -Value 'Player' -Type String
+    Set-ZLagRegistryValue -Path $entryRoot -Name 'ImpliedSelectionModel' -Value 1 -Type DWord
+    # Command arguments containing spaces must be quoted as well as the file path.
+    $command = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $Action + '"'
     Set-ZLagRegistryValue -Path (Join-Path $entryRoot 'command') -Name '' -Value $command -Type String
 }
 
@@ -170,18 +249,18 @@ function New-ZLagToolCommand {
 # the memory/cleanup tools, network tools, and the classic sound tools.
 # Every action works identically on Windows 10 and Windows 11.
 $toolEntries = @(
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX GAME BOOST'; Label = 'GAME BOOST (One-Click)'; Action = 'GameBoost'; Icon = '%SystemRoot%\System32\imageres.dll,-101' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX RAM TRIM'; Label = 'RAM Trim / Clean'; Action = 'RamTrim'; Icon = '%SystemRoot%\System32\taskmgr.exe' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX STANDBY CLEAR'; Label = 'Clear Standby Memory'; Action = 'StandbyClear'; Icon = '%SystemRoot%\System32\taskmgr.exe' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX TEMP CLEAN'; Label = 'Temp Clean'; Action = 'TempClean'; Icon = '%SystemRoot%\System32\cleanmgr.exe' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX RECYCLE BIN'; Label = 'Recycle Bin Clean'; Action = 'RecycleBin'; Icon = '%SystemRoot%\System32\imageres.dll,-55' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX FLUSH DNS'; Label = 'Flush DNS Cache'; Action = 'FlushDns'; Icon = '%SystemRoot%\System32\ipconfig.exe' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX PING TEST'; Label = 'Ping / Latency Test'; Action = 'PingTest'; Icon = '%SystemRoot%\System32\netshell.dll,-1' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX MAX FPS POWER'; Label = 'Activate Max FPS Power Plan'; Action = 'PowerMaxFps'; Icon = '%SystemRoot%\System32\powercpl.dll,-1' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX SYSTEM INFO'; Label = 'System Info (Gamer View)'; Action = 'SystemInfo'; Icon = '%SystemRoot%\System32\imageres.dll,-27' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX RESTART EXPLORER'; Label = 'Restart Explorer'; Action = 'RestartExplorer'; Icon = '%SystemRoot%\explorer.exe' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX SOUND MANAGER'; Label = 'Sound Manager (Classic)'; Action = 'SoundManager'; Icon = '%SystemRoot%\System32\mmsys.cpl' },
-    [pscustomobject]@{ Id = 'Z LAG TOOLBOX VOLUME MIXER'; Label = 'Volume Mixer (Classic)'; Action = 'VolumeMixer'; Icon = '%SystemRoot%\System32\sndvol.exe' }
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.GameBoost'; Label = 'GAME BOOST (One-Click)'; Action = 'GameBoost'; Icon = '%SystemRoot%\System32\imageres.dll,-101' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.RamTrim'; Label = 'RAM Trim / Clean'; Action = 'RamTrim'; Icon = '%SystemRoot%\System32\taskmgr.exe' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.StandbyClear'; Label = 'Clear Standby Memory'; Action = 'StandbyClear'; Icon = '%SystemRoot%\System32\taskmgr.exe' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.TempClean'; Label = 'Temp Clean'; Action = 'TempClean'; Icon = '%SystemRoot%\System32\cleanmgr.exe' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.RecycleBin'; Label = 'Recycle Bin Clean'; Action = 'RecycleBin'; Icon = '%SystemRoot%\System32\imageres.dll,-55' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.FlushDns'; Label = 'Flush DNS Cache'; Action = 'FlushDns'; Icon = '%SystemRoot%\System32\ipconfig.exe' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.PingTest'; Label = 'Ping / Latency Test'; Action = 'PingTest'; Icon = '%SystemRoot%\System32\netshell.dll,-1' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.PowerMaxFps'; Label = 'Activate Max FPS Power Plan'; Action = 'PowerMaxFps'; Icon = '%SystemRoot%\System32\powercpl.dll,-1' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.SystemInfo'; Label = 'System Info (Gamer View)'; Action = 'SystemInfo'; Icon = '%SystemRoot%\System32\imageres.dll,-27' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.RestartExplorer'; Label = 'Restart Explorer'; Action = 'RestartExplorer'; Icon = '%SystemRoot%\explorer.exe' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.SoundManager'; Label = 'Sound Manager (Classic)'; Action = 'SoundManager'; Icon = '%SystemRoot%\System32\mmsys.cpl' },
+    [pscustomobject]@{ Id = 'ZLAG.Toolbox.VolumeMixer'; Label = 'Volume Mixer (Classic)'; Action = 'VolumeMixer'; Icon = '%SystemRoot%\System32\sndvol.exe' }
 )
 foreach ($entry in $toolEntries) {
     New-ZLagToolCommand -Id $entry.Id -Label $entry.Label -Action $entry.Action -Icon $entry.Icon
@@ -192,10 +271,14 @@ foreach ($entry in $toolEntries) {
 # ------------------------------------------------------------------------------
 Write-ZLagLog 'Creating the first-position Z LAG TOOLBOX context submenu...'
 $subCommands = ($toolEntries | ForEach-Object { $_.Id }) -join ';'
+$menuKeyName = 'ZLAG.Toolbox'
+# Directory\Background covers both the desktop and folder backgrounds. Adding
+# DesktopBackground as a second parent makes Explorer show the toolbox twice.
 $backgroundShellRoots = @(
-    'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell',
     'HKLM:\SOFTWARE\Classes\Directory\Background\shell'
 )
+$legacyDesktopShellRoot = 'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell'
+$cleanupShellRoots = @($legacyDesktopShellRoot) + $backgroundShellRoots
 
 # Delete every key name used by previous builds, including the internal-looking
 # 00_ZLAG.Tools / 00_ZLAG.TOOLBOX names reported by users.
@@ -203,26 +286,97 @@ $oldMenuNames = @(
     'ZLAG.Tools', '00_ZLAG.Tools', 'ZLAG.Toolbox', 'ZLAG.TOOLBOX',
     '00_ZLAG.Toolbox', '00_ZLAG.TOOLBOX', 'Z LAG', 'Z LAG TOOLBOX'
 )
-foreach ($shellRoot in $backgroundShellRoots) {
+foreach ($shellRoot in $cleanupShellRoots) {
     foreach ($oldName in $oldMenuNames) {
-        Remove-Item -Path (Join-Path $shellRoot $oldName) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-ZLagRegistryKey -Path (Join-Path $shellRoot $oldName)
     }
 }
 
-# The registry key itself also uses the clean spaced name. Both the default value
-# and MUIVerb are set so Explorer can never fall back to dots or underscores.
+# Microsoft's SubCommands contract requires an unset parent default. MUIVerb
+# supplies the visible label; a non-empty default can make Explorer treat this
+# as a command instead of opening the cascading menu.
 foreach ($shellRoot in $backgroundShellRoots) {
-    $menuRoot = Join-Path $shellRoot 'Z LAG TOOLBOX'
-    Set-ZLagRegistryValue -Path $menuRoot -Name '' -Value 'Z LAG TOOLBOX' -Type String
+    $menuRoot = Join-Path $shellRoot $menuKeyName
+    Remove-ZLagRegistryDefault -Path $menuRoot
     Set-ZLagRegistryValue -Path $menuRoot -Name 'MUIVerb' -Value 'Z LAG TOOLBOX' -Type String
     Set-ZLagRegistryValue -Path $menuRoot -Name 'Icon' -Value '%SystemRoot%\System32\taskmgr.exe' -Type ExpandString
     Set-ZLagRegistryValue -Path $menuRoot -Name 'Position' -Value 'Top' -Type String
+    Set-ZLagRegistryValue -Path $menuRoot -Name 'MultiSelectModel' -Value 'Player' -Type String
+    Set-ZLagRegistryValue -Path $menuRoot -Name 'ImpliedSelectionModel' -Value 1 -Type DWord
     Set-ZLagRegistryValue -Path $menuRoot -Name 'SubCommands' -Value $subCommands -Type String
 }
 
-$marker = 'HKLM:\SOFTWARE\Z-LAG-OS'
+function Assert-ZLagMenuRegistration {
+    param(
+        [Parameter(Mandatory = $true)][string]$ShellRoot,
+        [Parameter(Mandatory = $true)][string]$MenuKey,
+        [Parameter(Mandatory = $true)][string]$ExpectedSubCommands,
+        [Parameter(Mandatory = $true)][object[]]$Entries
+    )
+
+    $menuRoot = Join-Path $ShellRoot $MenuKey
+    if (-not (Test-Path -LiteralPath $menuRoot)) { throw 'missing menu key: ' + $menuRoot }
+    $properties = Get-ItemProperty -LiteralPath $menuRoot -ErrorAction Stop
+    if ($properties.MUIVerb -ne 'Z LAG TOOLBOX') { throw 'wrong menu label: ' + $menuRoot }
+    if ($properties.SubCommands -ne $ExpectedSubCommands) { throw 'wrong SubCommands value: ' + $menuRoot }
+    if ($properties.MultiSelectModel -ne 'Player') { throw 'wrong parent selection model: ' + $menuRoot }
+    if ([int]$properties.ImpliedSelectionModel -ne 1) { throw 'parent is not marked for background menus: ' + $menuRoot }
+    if (-not $menuRoot.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Only HKLM registry paths are supported: ' + $menuRoot
+    }
+    $menuRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($menuRoot.Substring(6), $false)
+    if ($null -eq $menuRegistryKey) { throw 'Registry key could not be opened: ' + $menuRoot }
+    try {
+        if ($menuRegistryKey.GetValueNames() -contains '') { throw 'parent default must be unset: ' + $menuRoot }
+    } finally { $menuRegistryKey.Close() }
+
+    foreach ($entry in $Entries) {
+        $entryRoot = Join-Path $commandStore $entry.Id
+        if (-not (Test-Path -LiteralPath $entryRoot)) { throw 'missing command verb: ' + $entry.Id }
+        $entryProperties = Get-ItemProperty -LiteralPath $entryRoot -ErrorAction Stop
+        if ($entryProperties.MUIVerb -ne $entry.Label) { throw 'wrong command label: ' + $entry.Id }
+        if ([string](Get-ZLagRegistryDefault -Path $entryRoot) -ne $entry.Label) { throw 'wrong default label: ' + $entry.Id }
+        if ($entryProperties.MultiSelectModel -ne 'Player') { throw 'wrong command selection model: ' + $entry.Id }
+        if ([int]$entryProperties.ImpliedSelectionModel -ne 1) { throw 'command is not marked for background menus: ' + $entry.Id }
+        $commandRoot = Join-Path $entryRoot 'command'
+        $command = [string](Get-ZLagRegistryDefault -Path $commandRoot)
+        $expectedCommand = '"' + $powerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $toolDestination + '" -Action "' + $entry.Action + '"'
+        if ($command -cne $expectedCommand) { throw 'wrong command line for ' + $entry.Id + ': ' + $command }
+    }
+}
+
+try {
+    foreach ($shellRoot in $backgroundShellRoots) {
+        Assert-ZLagMenuRegistration -ShellRoot $shellRoot -MenuKey $menuKeyName -ExpectedSubCommands $subCommands -Entries $toolEntries
+        foreach ($id in $legacyCommandIds) {
+            if (Test-Path -LiteralPath (Join-Path $commandStore $id)) { throw 'stale command verb remains: ' + $id }
+        }
+        foreach ($oldName in $oldMenuNames) {
+            if ($oldName -ne $menuKeyName -and (Test-Path -LiteralPath (Join-Path $shellRoot $oldName))) {
+                throw 'stale menu key remains: ' + $oldName
+            }
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $legacyDesktopShellRoot $menuKeyName)) {
+        throw 'legacy desktop-only parent remains: ' + $legacyDesktopShellRoot
+    }
+    if (-not (Test-Path -LiteralPath $toolDestination -PathType Leaf)) { throw 'installed action script is missing: ' + $toolDestination }
+    Add-Type -Namespace ZLag -Name ContextMenuNative -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("shell32.dll")]
+        public static extern void SHChangeNotify(uint eventId, uint flags, System.IntPtr item1, System.IntPtr item2);
+'@
+    # SHCNE_ASSOCCHANGED: ask Explorer to invalidate its Shell registry cache.
+    [ZLag.ContextMenuNative]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+} catch {
+    Write-ZLagLog ('ERROR: menu registration verification failed: ' + $_.Exception.Message + ' STACK: ' + $_.ScriptStackTrace)
+    Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 0 -Type DWord
+    Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'FAILED' -Type String
+    exit 1
+}
+
 Set-ZLagRegistryValue -Path $marker -Name 'ClassicSoundManager' -Value 1 -Type DWord
 Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenu' -Value 1 -Type DWord
+Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuStatus' -Value 'OK' -Type String
 Set-ZLagRegistryValue -Path $marker -Name 'ZLagContextMenuDate' -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Type String
 
-Write-ZLagLog 'Z LAG TOOLBOX context menu configured with clean spaced labels; visible Classic Sound Start Menu folder removed.'
+Write-ZLagLog 'Z LAG TOOLBOX context menu registered and verified on desktop and folder backgrounds.'

@@ -166,8 +166,6 @@ if (Test-ZLagChoice 'DesktopPc') {
 } else {
     $report.Add('[PASS] PC type: Laptop, maximum performance plugged in and on battery')
 }
-if (Test-Path "$env:SystemRoot\Resources\Themes\ZLAG-Neon.theme") { $report.Add('[PASS] Z LAG Neon theme installed') }
-else { $report.Add('[CHECK] Z LAG Neon theme was not installed') }
 $dotnet = Get-ChildItem "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" -ErrorAction SilentlyContinue
 foreach ($runtime in @(@('Visual C++ 2015-2022', (Test-Path "$env:SystemRoot\System32\vcruntime140.dll")),
                        @('DirectX June 2010', (Test-Path "$env:SystemRoot\System32\d3dx9_43.dll")),
@@ -175,7 +173,7 @@ foreach ($runtime in @(@('Visual C++ 2015-2022', (Test-Path "$env:SystemRoot\Sys
     $state = if ($runtime[1]) { 'PASS' } else { 'CHECK' }
     $report.Add("[$state] $($runtime[0])")
 }
-foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Neon File Explorer'))) {
+foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Z LAG File Explorer'))) {
     if (Test-ZLagChoice $effect[0]) {
         $state = 'CHECK'
         if (Test-ZLagChoice 'FxInstalled') { $state = 'PASS' }

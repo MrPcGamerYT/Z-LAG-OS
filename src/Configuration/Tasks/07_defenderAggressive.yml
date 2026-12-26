@@ -30,6 +30,16 @@ actions:
   # security alerts.
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableNotifications', type: REG_DWORD, data: '1'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableEnhancedNotifications', type: REG_DWORD, data: '1'}
+  # Defender Antivirus has a separate client-interface notification policy.
+  # Suppress its alerts and reboot prompts too, but only on this removal path.
+  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration', value: 'Notification_Suppress', type: REG_DWORD, data: '1'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration', value: 'SuppressRebootNotification', type: REG_DWORD, data: '1'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting', value: 'DisableEnhancedNotifications', type: REG_DWORD, data: '1'}
+  # Some Windows builds also honour the non-policy Windows Security values.
+  - !registryValue: {path: 'HKLM\SOFTWARE\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableNotifications', type: REG_DWORD, data: '1'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Microsoft\Windows Defender Security Center\Notifications', value: 'DisableEnhancedNotifications', type: REG_DWORD, data: '1'}
+  # Apply the policies even when the user kept generic notifications enabled.
+  - !cmd: {command: 'gpupdate /force'}
   # Remove the Windows Security app so no Start menu entry is left behind.
   - !appx: {operation: remove, name: '*Microsoft.SecHealthUI*', type: family}
   - !appx: {operation: remove, name: '*Microsoft.Windows.SecHealthUI*', type: family}

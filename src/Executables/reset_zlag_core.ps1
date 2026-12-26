@@ -83,7 +83,7 @@ foreach ($key in $startupKeys) {
 }
 
 # Remove shell commands that point to the old runtime. The current menu installer
-# recreates only the clean spaced entries later in this same playbook run.
+# recreates its stable verb IDs later in this same playbook run.
 $shellRoots = @(
     'HKLM:\SOFTWARE\Classes\DesktopBackground\Shell',
     'HKLM:\SOFTWARE\Classes\Directory\Background\shell'
@@ -109,7 +109,13 @@ $commandIds = @(
     'Z LAG TOOLBOX VOLUME MIXER',
     'Z LAG TOOLBOX GAME BOOST', 'Z LAG TOOLBOX STANDBY CLEAR',
     'Z LAG TOOLBOX PING TEST', 'Z LAG TOOLBOX MAX FPS POWER',
-    'Z LAG TOOLBOX SYSTEM INFO'
+    'Z LAG TOOLBOX SYSTEM INFO',
+    'ZLAG.Toolbox.GameBoost', 'ZLAG.Toolbox.RamTrim',
+    'ZLAG.Toolbox.StandbyClear', 'ZLAG.Toolbox.TempClean',
+    'ZLAG.Toolbox.RecycleBin', 'ZLAG.Toolbox.FlushDns',
+    'ZLAG.Toolbox.PingTest', 'ZLAG.Toolbox.PowerMaxFps',
+    'ZLAG.Toolbox.SystemInfo', 'ZLAG.Toolbox.RestartExplorer',
+    'ZLAG.Toolbox.SoundManager', 'ZLAG.Toolbox.VolumeMixer'
 )
 foreach ($commandId in $commandIds) {
     Remove-Item -LiteralPath (Join-Path $commandStore $commandId) -Recurse -Force -ErrorAction SilentlyContinue
