@@ -99,6 +99,16 @@ if ($defenderRemoved) {
     Set-ItemProperty -Path $BenignNotifPath -Name "DisableNotifications" -Value 1 -Type DWord -Force
     Set-ItemProperty -Path $BenignNotifPath -Name "DisableEnhancedNotifications" -Value 1 -Type DWord -Force
 
+    # Defender Antivirus client-interface and reboot alerts use different
+    # policies from the Windows Security Center policies above.
+    $DefenderUxNotifPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration"
+    if (-not (Test-Path $DefenderUxNotifPath)) { New-Item -Path $DefenderUxNotifPath -Force | Out-Null }
+    Set-ItemProperty -Path $DefenderUxNotifPath -Name "Notification_Suppress" -Value 1 -Type DWord -Force
+    Set-ItemProperty -Path $DefenderUxNotifPath -Name "SuppressRebootNotification" -Value 1 -Type DWord -Force
+    $DefenderReportingNotifPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting"
+    if (-not (Test-Path $DefenderReportingNotifPath)) { New-Item -Path $DefenderReportingNotifPath -Force | Out-Null }
+    Set-ItemProperty -Path $DefenderReportingNotifPath -Name "DisableEnhancedNotifications" -Value 1 -Type DWord -Force
+
     # Remove the Windows Security systray startup entry (no AV left to surface).
     $SysTrayIconPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
     Remove-ItemProperty -Path $SysTrayIconPath -Name "SecurityHealth" -ErrorAction SilentlyContinue

@@ -499,17 +499,23 @@ def validate_defender_option_gating() -> None:
     keep path must be explicitly re-established (user-reported: kept Defender
     still broken - protections slow to load, Win10 + Win11)."""
     removal = (TASKS / "07_defenderAggressive.yml").read_text(encoding="utf-8-sig")
-    for token in ("DefenderRemoved", "DisableAntiSpyware", "DisableRealtimeMonitoring"):
+    for token in ("DefenderRemoved", "DisableAntiSpyware", "DisableRealtimeMonitoring",
+                  "Notification_Suppress", "SuppressRebootNotification", "gpupdate /force"):
         if token not in removal:
             fail(f"07_defenderAggressive.yml: option-gated removal must own {token!r}")
 
     notif = (TASKS / "15_notifications.yml").read_text(encoding="utf-8-sig")
-    if "Windows Defender Security Center" in _code_only(notif):
+    notif_code = _code_only(notif)
+    if "Windows Defender Security Center" in notif_code:
         fail("15_notifications.yml: Defender alert suppression leaked back into the unconditional task")
+    for token in ("Notification_Suppress", "SuppressRebootNotification"):
+        if token in notif_code:
+            fail(f"15_notifications.yml: Defender client notification suppression leaked into the generic task ({token!r})")
 
     push = (EXECUTABLES / "final_push.ps1").read_text(encoding="utf-8-sig")
-    if "DefenderRemoved" not in push:
-        fail("final_push.ps1: Windows-Security lockdown must be gated on the DefenderRemoved marker")
+    for token in ("DefenderRemoved", "Notification_Suppress", "SuppressRebootNotification"):
+        if token not in push:
+            fail(f"final_push.ps1: Windows-Security lockdown must be gated on the DefenderRemoved marker and include {token!r}")
 
     floor = (EXECUTABLES / "process_floor.ps1").read_text(encoding="utf-8-sig")
     if "DefenderRemoved" not in floor:
@@ -522,7 +528,8 @@ def validate_defender_option_gating() -> None:
     if not guard.is_file():
         fail("defender_guard.ps1: keep-path enforcement script missing")
     gtext = guard.read_text(encoding="utf-8-sig")
-    for token in ("DefenderRemoved", "Update-MpSignature", "wscsvc", "download.microsoft.com"):
+    for token in ("DefenderRemoved", "Update-MpSignature", "wscsvc", "download.microsoft.com",
+                  "Notification_Suppress", "SuppressRebootNotification"):
         if token not in gtext:
             fail(f"defender_guard.ps1: keep-path enforcement missing {token!r}")
     repair_task = (TASKS / "34_repairAppxRuntime.yml").read_text(encoding="utf-8-sig")

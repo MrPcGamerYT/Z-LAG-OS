@@ -140,6 +140,21 @@ if (Test-Path $scNotif) {
     Remove-ItemProperty -Path $scNotif -Name 'DisableNotifications' -Force -ErrorAction SilentlyContinue
     Remove-ItemProperty -Path $scNotif -Name 'DisableEnhancedNotifications' -Force -ErrorAction SilentlyContinue
 }
+# Remove the additional removal-only policies as well. This keeps the
+# defender-keep contract: security alerts are restored only for that choice.
+$notificationCleanup = @(
+    @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows Defender Security Center\Notifications'; Names = @('DisableNotifications', 'DisableEnhancedNotifications') },
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration'; Names = @('Notification_Suppress', 'SuppressRebootNotification') },
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting'; Names = @('DisableEnhancedNotifications') }
+)
+foreach ($entry in $notificationCleanup) {
+    if (Test-Path -LiteralPath $entry.Path) {
+        foreach ($name in $entry.Names) {
+            Remove-ItemProperty -Path $entry.Path -Name $name -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 # The Windows Security Center alert policy (Defender for Endpoint) must not be
 # suppressed on a machine that keeps Defender.
 $atp = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'
