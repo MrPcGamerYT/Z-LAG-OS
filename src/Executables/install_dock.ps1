@@ -54,7 +54,7 @@ try {
         @($asset.browser_download_url + '.sha256', $checksum)
     )) {
         & "$env:SystemRoot\System32\curl.exe" -sSfL --connect-timeout 30 --max-time 600 `
-            --retry 4 --retry-delay 3 -o $download[1] $download[0]
+            --retry 4 --retry-delay 3 -o ($download[1]) ($download[0])
         if ($LASTEXITCODE -ne 0) { throw "download of $($download[0]) failed (curl $LASTEXITCODE)" }
         if (-not (Test-Path -LiteralPath $download[1]) -or (Get-Item -LiteralPath $download[1]).Length -eq 0) {
             throw "download of $($download[0]) was empty"
