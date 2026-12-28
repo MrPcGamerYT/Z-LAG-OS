@@ -43,29 +43,51 @@ try {
     Write-DockLog 'Z LAG Dock is mandatory; installing it regardless of the FxTaskbar/FxExplorer choices.'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    # Resolve the stable release through GitHub, but accept only the inspected v7 line. This avoids
-    # silently following a future major with a different installer contract.
-    $release = Invoke-RestMethod `
-        -Uri 'https://api.github.com/repos/MrPcGamerYT/ZLagDock/releases/latest' `
-        -Headers @{ 'User-Agent' = 'Z-LAG-OS-dock-installer'; Accept = 'application/vnd.github+json' } `
-        -TimeoutSec 60
-    $tag = [string]$release.tag_name
-    if ($release.draft -or $release.prerelease -or $tag -notmatch '^v7\.\d+\.\d+$') {
-        throw "expected a stable ZLagDock v7 release, got '$tag'"
+    # Resolve the stable release through GitHub, but accept only the inspected v7 line. The public
+    # release page is a fallback for unauthenticated API rate limits; it has the same v7 restriction.
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+    $release = $null
+    try {
+        $release = Invoke-RestMethod `
+            -Uri 'https://api.github.com/repos/MrPcGamerYT/ZLagDock/releases/latest' `
+            -Headers @{ 'User-Agent' = 'Z-LAG-OS-dock-installer'; Accept = 'application/vnd.github+json' } `
+            -TimeoutSec 60
+    } catch {
+        Write-DockLog ("GitHub API unavailable ({0}); using the public release page" -f $_.Exception.Message)
     }
-    $expectedVersion = $tag.Substring(1)
-    $asset = $release.assets | Where-Object { $_.name -eq 'ZLagDockSetup.exe' } | Select-Object -First 1
-    if (-not $asset -or [string]::IsNullOrWhiteSpace([string]$asset.browser_download_url)) {
-        throw "release $tag has no ZLagDockSetup.exe asset"
+    if ($release) {
+        $tag = [string]$release.tag_name
+        if ($release.draft -or $release.prerelease -or $tag -notmatch '^v7\.\d+\.\d+$') {
+            throw "expected a stable ZLagDock v7 release, got '$tag'"
+        }
+        $expectedVersion = $tag.Substring(1)
+        $asset = $release.assets | Where-Object { $_.name -eq 'ZLagDockSetup.exe' } | Select-Object -First 1
+        if (-not $asset -or [string]::IsNullOrWhiteSpace([string]$asset.browser_download_url)) {
+            throw "release $tag has no ZLagDockSetup.exe asset"
+        }
+    } else {
+        $latestPage = Join-Path $work 'zlag-latest.html'
+        Invoke-DockDownload -Url 'https://github.com/MrPcGamerYT/ZLagDock/releases/latest' -Destination $latestPage
+        $releaseHtml = Get-Content -LiteralPath $latestPage -Raw
+        if ($releaseHtml -notmatch 'releases/tag/(v7\.\d+\.\d+)') {
+            throw 'could not resolve a stable ZLagDock v7 release from the public page'
+        }
+        $tag = $Matches[1]
+        $expectedVersion = $tag.Substring(1)
+        $asset = [pscustomobject]@{
+            name = 'ZLagDockSetup.exe'
+            browser_download_url = "https://github.com/MrPcGamerYT/ZLagDock/releases/download/$tag/ZLagDockSetup.exe"
+            size = $null
+        }
+        Write-DockLog "resolved $tag from the public release page"
     }
 
-    New-Item -ItemType Directory -Path $work -Force | Out-Null
     $setup = Join-Path $work $asset.name
     $checksum = Join-Path $work ($asset.name + '.sha256')
     Invoke-DockDownload -Url $asset.browser_download_url -Destination $setup
     Invoke-DockDownload -Url ($asset.browser_download_url + '.sha256') -Destination $checksum
 
-    if ([long](Get-Item -LiteralPath $setup).Length -ne [long]$asset.size) {
+    if ($null -ne $asset.size -and [long](Get-Item -LiteralPath $setup).Length -ne [long]$asset.size) {
         throw 'the setup download was cut short'
     }
     $expectedHash = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
@@ -77,9 +99,13 @@ try {
         throw "SHA256 mismatch for $($asset.name): expected $expectedHash, got $actualHash"
     }
     Write-DockLog "verified $($asset.name) ($expectedVersion), SHA-256 $actualHash"
+    $setupVersion = [string](Get-Item -LiteralPath $setup).VersionInfo.FileVersion
+    if ($setupVersion -and $setupVersion -ne $expectedVersion -and -not $setupVersion.StartsWith($expectedVersion + '.')) {
+        throw "setup file version '$setupVersion' does not match release '$expectedVersion'"
+    }
 
     # /S is the silent NSIS install. /R starts the installed dock; /ARGS selects its autostart
-    # path, which wakes the Explorer-hosted dock instead of opening a second standalone dock.
+    # behavior. The regression tests record whether the dock is hosted in Explorer or standalone.
     # A bounded wait is essential: a shell restart can leave a setup or dock process alive even
     # when the installer itself has finished its file/registry work.
     Write-DockLog 'running the verified setup silently (/S /R /ARGS --autostart)'
