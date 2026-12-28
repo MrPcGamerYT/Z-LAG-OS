@@ -24,6 +24,19 @@ Set-ItemProperty -LiteralPath $ZLagKey -Name 'FxInstalled' -Value 0 -Type DWord 
 Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -Value 'FAILED' -Type String -Force
 Remove-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallError' -ErrorAction SilentlyContinue
 
+function Invoke-DockDownload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Url,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+    & "$env:SystemRoot\System32\curl.exe" -sSfL --connect-timeout 30 --max-time 600 `
+        --retry 4 --retry-delay 3 -o $Destination $Url
+    if ($LASTEXITCODE -ne 0) { throw "download of $Url failed (curl $LASTEXITCODE)" }
+    if (-not (Test-Path -LiteralPath $Destination) -or (Get-Item -LiteralPath $Destination).Length -eq 0) {
+        throw "download of $Url was empty"
+    }
+}
+
 $work = Join-Path $env:TEMP ('zlag-dock-' + [guid]::NewGuid())
 $exitCode = 1
 try {
@@ -49,17 +62,8 @@ try {
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     $setup = Join-Path $work $asset.name
     $checksum = Join-Path $work ($asset.name + '.sha256')
-    foreach ($download in @(
-        @($asset.browser_download_url, $setup),
-        @($asset.browser_download_url + '.sha256', $checksum)
-    )) {
-        & "$env:SystemRoot\System32\curl.exe" -sSfL --connect-timeout 30 --max-time 600 `
-            --retry 4 --retry-delay 3 -o ($download[1]) ($download[0])
-        if ($LASTEXITCODE -ne 0) { throw "download of $($download[0]) failed (curl $LASTEXITCODE)" }
-        if (-not (Test-Path -LiteralPath $download[1]) -or (Get-Item -LiteralPath $download[1]).Length -eq 0) {
-            throw "download of $($download[0]) was empty"
-        }
-    }
+    Invoke-DockDownload -Url $asset.browser_download_url -Destination $setup
+    Invoke-DockDownload -Url ($asset.browser_download_url + '.sha256') -Destination $checksum
 
     if ([long](Get-Item -LiteralPath $setup).Length -ne [long]$asset.size) {
         throw 'the setup download was cut short'
