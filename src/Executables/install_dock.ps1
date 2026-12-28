@@ -83,8 +83,12 @@ try {
     # A bounded wait is essential: a shell restart can leave a setup or dock process alive even
     # when the installer itself has finished its file/registry work.
     Write-DockLog 'running the verified setup silently (/S /R /ARGS --autostart)'
-    $run = Start-Process -FilePath $setup -ArgumentList '/S /R /ARGS --autostart' `
-        -PassThru -NoNewWindow
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $setup
+    $startInfo.Arguments = '/S /R /ARGS --autostart'
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $run = [System.Diagnostics.Process]::Start($startInfo)
     $setupExited = $run.WaitForExit(120000)
     if (-not $setupExited) {
         $processState = @(Get-Process -ErrorAction SilentlyContinue |
@@ -94,9 +98,11 @@ try {
         try { Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue } catch { }
         throw 'the setup did not exit within 120 seconds'
     }
-    Write-DockLog "setup process exited with code $($run.ExitCode)"
-    if ($run.ExitCode -notin @(0, 1641, 3010)) {
-        throw "the setup returned $($run.ExitCode)"
+    $setupExitCode = $run.ExitCode
+    Write-DockLog "setup process $($run.Id) ($($run.GetType().FullName)) exited; HasExited=$($run.HasExited); code=$setupExitCode"
+    if ($null -eq $setupExitCode) { throw 'the setup exit code is unavailable' }
+    if ($setupExitCode -notin @(0, 1641, 3010)) {
+        throw "the setup returned $setupExitCode"
     }
 
     # NSIS can return before all of its per-user registration is visible. Do not treat its exit
@@ -136,7 +142,7 @@ try {
     $runValue = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' `
         -Name 'Z LAG Dock' -ErrorAction SilentlyContinue
     $runText = if ($runValue) { [string]$runValue.PSObject.Properties['Z LAG Dock'].Value } else { 'missing' }
-    Write-DockLog "installed $expectedVersion at $installDir; Run='$runText'; setup exit=$($run.ExitCode)"
+    Write-DockLog "installed $expectedVersion at $installDir; Run='$runText'; setup exit=$setupExitCode"
 
     Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -Value 'OK' -Type String -Force
     Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallVersion' -Value $expectedVersion -Type String -Force
