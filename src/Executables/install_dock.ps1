@@ -80,9 +80,21 @@ try {
 
     # /S is the silent NSIS install. /R starts the installed dock; /ARGS selects its autostart
     # path, which wakes the Explorer-hosted dock instead of opening a second standalone dock.
+    # A bounded wait is essential: a shell restart can leave a setup or dock process alive even
+    # when the installer itself has finished its file/registry work.
     Write-DockLog 'running the verified setup silently (/S /R /ARGS --autostart)'
     $run = Start-Process -FilePath $setup -ArgumentList '/S /R /ARGS --autostart' `
-        -Wait -PassThru -NoNewWindow
+        -PassThru -NoNewWindow
+    $setupExited = $run.WaitForExit(120000)
+    if (-not $setupExited) {
+        $processState = @(Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProcessName -match 'ZLagDock|explorer|Setup' } |
+            ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ', '
+        Write-DockLog "setup wait timed out; related processes: $processState"
+        try { Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue } catch { }
+        throw 'the setup did not exit within 120 seconds'
+    }
+    Write-DockLog "setup process exited with code $($run.ExitCode)"
     if ($run.ExitCode -notin @(0, 1641, 3010)) {
         throw "the setup returned $($run.ExitCode)"
     }
@@ -92,6 +104,7 @@ try {
     $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock'
     $installed = $null
     $installDir = $null
+    Write-DockLog 'checking the per-user installation registration'
     $deadline = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $deadline) {
         $installed = Get-ItemProperty -LiteralPath $uninstallKey -ErrorAction SilentlyContinue
@@ -102,6 +115,7 @@ try {
         }
         Start-Sleep -Milliseconds 500
     }
+    Write-DockLog "registration poll finished: version=$(if ($installed) { [string]$installed.DisplayVersion } else { 'missing' }); directory=$installDir"
     if (-not $installed -or [string]$installed.DisplayVersion -ne $expectedVersion) {
         $actualVersion = if ($installed) { [string]$installed.DisplayVersion } else { 'missing' }
         throw "installation registration is missing or has version '$actualVersion' (expected '$expectedVersion')"
