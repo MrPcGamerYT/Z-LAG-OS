@@ -120,15 +120,15 @@ function Get-DockTask {
 function Get-DockState {
     $standalone = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
     $notify = [ZLag.Shell]::FindWindow('Z LAG Dock-notify', $null)
-    $pid = [uint32]0
+    $windowPid = [uint32]0
     $hostName = ''
     $hosted = $false
     if ($notify -ne [IntPtr]::Zero) {
-        [ZLag.Shell]::GetWindowThreadProcessId($notify, [ref]$pid) | Out-Null
-        if ($pid -ne 0) {
-            $host = Get-Process -Id ([int]$pid) -ErrorAction SilentlyContinue
-            if ($host) {
-                $hostName = $host.ProcessName
+        [ZLag.Shell]::GetWindowThreadProcessId($notify, [ref]$windowPid) | Out-Null
+        if ($windowPid -ne 0) {
+            $hostProcess = Get-Process -Id ([int]$windowPid) -ErrorAction SilentlyContinue
+            if ($hostProcess) {
+                $hostName = $hostProcess.ProcessName
                 $hosted = ($hostName -eq 'explorer')
             }
         }
