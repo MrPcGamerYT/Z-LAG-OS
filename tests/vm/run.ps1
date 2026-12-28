@@ -134,7 +134,25 @@ if ($stage -eq 2) {
         if ($securityNotificationFailures.Count -gt 0) { 'FAIL: ' + ($securityNotificationFailures -join '; ') }
         else { 'PASS: ' + ($securityNotificationRows -join ' ') }
     }
-    Check 'dockStartedByItself' { [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue) }
+    Check 'dockStandaloneProcess' { [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue) }
+    Check 'dockRegistration' {
+        $r = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock' -ErrorAction SilentlyContinue
+        if (-not $r) { 'missing' } else { "version=$($r.DisplayVersion) location=$($r.InstallLocation) uninstall=$($r.UninstallString)" }
+    }
+    Check 'dockFiles' {
+        $r = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock' -ErrorAction SilentlyContinue
+        $location = if ($r) { ([string]$r.InstallLocation).Trim('"').TrimEnd('\') } else { '' }
+        if (-not $location) { 'missing' } else {
+            "exe=$(Test-Path -LiteralPath (Join-Path $location 'ZLagDock.exe')) shim=$(@(Get-ChildItem -LiteralPath $location -Filter 'ZLagDockShim*.dll' -ErrorAction SilentlyContinue).Count) uninstaller=$(Test-Path -LiteralPath (Join-Path $location 'uninstall.exe'))"
+        }
+    }
+    Check 'dockRunAndShim' {
+        $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Z LAG Dock' -ErrorAction SilentlyContinue
+        $sso = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\{7C3A9E52-4D6B-4F1A-9E8D-2B5C6A7D8E9F}'
+        $com = 'HKCU:\Software\Classes\CLSID\{7C3A9E52-4D6B-4F1A-9E8D-2B5C6A7D8E9F}\InprocServer32'
+        $runText = if ($run) { [string]$run.PSObject.Properties['Z LAG Dock'].Value } else { 'missing' }
+        "run=$runText shellService=$(Test-Path -LiteralPath $sso) com=$(Test-Path -LiteralPath $com)"
+    }
     Check 'dockError' { if (Test-Path "$env:TEMP\zlagdock.log") { Get-Content "$env:TEMP\zlagdock.log" -Raw } else { 'none' } }
     Check 'explorerRunning' { [bool](Get-Process explorer -ErrorAction SilentlyContinue) }
     Check 'network' { (New-Object Net.Sockets.TcpClient('github.com', 443)).Connected }
@@ -164,7 +182,12 @@ if ($stage -eq 2) {
     }
     Check 'gamingPackages' { (Get-AppxPackage -AllUsers | Where-Object { $_.Name -match 'Xbox|Gaming' }).Name -join ' ' }
     Check 'toolbox' { [bool](Get-ChildItem "$env:PUBLIC\Desktop", "$env:USERPROFILE\Desktop" -Filter '*Toolbox*') }
-    Check 'dockTask' { (Get-ScheduledTask -TaskName 'Z-LAG Dock').State }
+    Check 'dockTask' {
+        $name = 'Z LAG Dock ({0})' -f $env:USERNAME
+        $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if (-not $task) { $task = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Z LAG Dock (*)' } | Select-Object -First 1 }
+        if ($task) { "$($task.TaskName)=$($task.State)" } else { 'missing' }
+    }
     Check 'playbookErrors' {
         $lines = Get-ChildItem "$env:ProgramData\AME\Logs", "$home_\cli" -Recurse -Include 'Log.yml', 'Output.txt' -ErrorAction SilentlyContinue |
             ForEach-Object { Copy-Item $_.FullName "$results\ame-$($_.Directory.Name)-$($_.Name)" -Force; Select-String -LiteralPath $_.FullName -Pattern 'error|exception|failed' -Context 0, 2 }
@@ -196,7 +219,9 @@ if ($stage -eq 2) {
     # The mouse-driven checks run without elevation, like a normal desktop session.
     Set-Content "$home_\behaviour.ps1" @"
 `$env:ZLAG_VM = '$results'
-& '$home_\repo\tests\visual_test.ps1' *> '$results\behaviour.log'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$home_\repo\tests\visual_test.ps1' *> '$results\behaviour.log'
+`$code = `$LASTEXITCODE
+Set-Content '$home_\behaviour.exit' `$code
 Set-Content '$home_\behaviour.done' 1
 "@
     Register-Logon 'ZLagBehaviour' "$home_\behaviour.ps1" 'Limited'
@@ -205,16 +230,38 @@ Set-Content '$home_\behaviour.done' 1
     Log "behaviour checks finished: $(Test-Path "$home_\behaviour.done")"
     Get-Content "$results\behaviour.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match '::|rror' } |
         Select-Object -First 25 | ForEach-Object { Log $_ }
+    $dockExit = -1
+    if (Test-Path "$home_\behaviour.exit") { $dockExit = [int](Get-Content "$home_\behaviour.exit" -Raw) }
+    Check 'dockIntegration' {
+        if ($dockExit -eq 0) { 'PASS' } else { "FAIL: visual test exit $dockExit" }
+    }
 
-    $remove = "$env:ProgramFiles\Z LAG\Dock\Remove Z LAG Dock.cmd"
-    Check 'uninstall' {
-        if (-not (Test-Path $remove)) { return 'no removal script' }
-        Start-ScheduledTask -TaskName 'Z-LAG Dock'; Start-Sleep 8
-        cmd.exe /c "`"$remove`" < nul" | Out-Null
-        Start-Sleep 8
+    Check 'dockUninstall' {
+        $registration = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock' -ErrorAction SilentlyContinue
+        if (-not $registration -or -not $registration.UninstallString) { return 'FAIL: no v7 uninstall registration' }
+        $uninstall = [string]$registration.UninstallString.Trim('"')
+        if (-not (Test-Path -LiteralPath $uninstall)) { return "FAIL: uninstaller missing: $uninstall" }
+        $location = ([string]$registration.InstallLocation).Trim('"').TrimEnd('\')
+        $exe = Join-Path $location 'ZLagDock.exe'
+        $run = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
+        $deadline = (Get-Date).AddSeconds(60)
+        do {
+            $stillRegistration = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock' -ErrorAction SilentlyContinue
+            $stillTask = Get-ScheduledTask -TaskName "Z LAG Dock ($env:USERNAME)" -ErrorAction SilentlyContinue
+            if (-not $stillTask) { $stillTask = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Z LAG Dock (*)' } | Select-Object -First 1 }
+            $stillExe = Test-Path -LiteralPath $exe
+            if (-not $stillRegistration -and -not $stillTask -and -not $stillExe) { break }
+            Start-Sleep -Seconds 2
+        } while ((Get-Date) -lt $deadline)
         Add-Type -Namespace Vm -Name Win -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);'
-        "process=$([bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)) task=$([bool](Get-ScheduledTask -TaskName 'Z-LAG Dock' -ErrorAction SilentlyContinue)) " +
-        "taskbarVisible=$([Vm.Win]::IsWindowVisible([Vm.Win]::FindWindow('Shell_TrayWnd', $null)))"
+        $taskbarVisible = [Vm.Win]::IsWindowVisible([Vm.Win]::FindWindow('Shell_TrayWnd', $null))
+        $dockWindow = [Vm.Win]::FindWindow('Z LAG Dock-notify', $null)
+        $process = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
+        if ($run.ExitCode -eq 0 -and -not $stillRegistration -and -not $stillTask -and -not $stillExe -and -not $process -and $dockWindow -eq [IntPtr]::Zero -and $taskbarVisible) {
+            'PASS: v7 files, registration, task, process and shell restored'
+        } else {
+            "FAIL: exit=$($run.ExitCode) registered=$([bool]$stillRegistration) task=$([bool]$stillTask) exe=$stillExe process=$process dockWindow=$dockWindow taskbarVisible=$taskbarVisible"
+        }
     }
     Log 'DONE'
     Start-Sleep -Seconds 5

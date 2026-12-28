@@ -58,8 +58,21 @@ Start-Desktop
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'set_wallpaper.ps1') | Out-Null
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'apply_user_settings.ps1') | Out-Null
-# The theme runs after the user settings, exactly as in the playbook.
+# The theme runs after the user settings, exactly as in the playbook. Leave both choices off
+# to prove that the mandatory dock is not skipped and that the choices are not rewritten.
+foreach ($marker in 'FxTaskbar', 'FxExplorer') { Set-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' $marker 0 -Type DWord }
+$choiceBefore = @{}
+foreach ($marker in 'FxTaskbar', 'FxExplorer') {
+    $choiceBefore[$marker] = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -Name $marker).$marker
+}
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
+$themeExit = $LASTEXITCODE
+if ($themeExit -ne 0) { throw "Z LAG theme/dock installer exited $themeExit" }
+foreach ($marker in 'FxTaskbar', 'FxExplorer') {
+    $after = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -Name $marker).$marker
+    if ($after -ne $choiceBefore[$marker]) { throw "$marker was changed by the dock installer" }
+}
+Write-Host "::notice title=dockChoices::FxTaskbar=$($choiceBefore['FxTaskbar']) FxExplorer=$($choiceBefore['FxExplorer']) preserved=True"
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 }
@@ -71,7 +84,9 @@ Start-Desktop
 Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 Add-Type -Namespace ZLag -Name Shell -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindowEx(System.IntPtr p, System.IntPtr a, string c, string t);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowThreadProcessId(System.IntPtr w, out uint pid);
 '@
 # Explorer's taskbar, not the dock's tray window of the same class.
 function Test-TaskbarVisible {
@@ -81,22 +96,102 @@ function Test-TaskbarVisible {
     }
     return $false
 }
-function Get-DockTask { Get-ScheduledTask -TaskName 'Z-LAG Dock' -ErrorAction SilentlyContinue }
 
-$dir = Join-Path $env:ProgramFiles 'Z LAG\Dock'
-$autoStarted = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
-if (-not $autoStarted) { Get-DockTask | Start-ScheduledTask; Start-Sleep -Seconds 8 }
+function Get-DockRegistration {
+    Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Z LAG Dock' -ErrorAction SilentlyContinue
+}
+function Get-DockDirectory {
+    $registration = Get-DockRegistration
+    if (-not $registration) { return $null }
+    $location = [string]$registration.InstallLocation
+    if ([string]::IsNullOrWhiteSpace($location)) { return $null }
+    $location = $location.Trim('"').TrimEnd('\')
+    if (Test-Path -LiteralPath $location) { return $location }
+    return $null
+}
+function Get-DockTask {
+    $name = 'Z LAG Dock ({0})' -f $env:USERNAME
+    $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    if (-not $task) {
+        $task = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Z LAG Dock (*)' } | Select-Object -First 1
+    }
+    return $task
+}
+function Get-DockState {
+    $standalone = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
+    $notify = [ZLag.Shell]::FindWindow('Z LAG Dock-notify', $null)
+    $pid = [uint32]0
+    $hostName = ''
+    $hosted = $false
+    if ($notify -ne [IntPtr]::Zero) {
+        [ZLag.Shell]::GetWindowThreadProcessId($notify, [ref]$pid) | Out-Null
+        if ($pid -ne 0) {
+            $host = Get-Process -Id ([int]$pid) -ErrorAction SilentlyContinue
+            if ($host) {
+                $hostName = $host.ProcessName
+                $hosted = ($hostName -eq 'explorer')
+            }
+        }
+    }
+    [pscustomobject]@{
+        Running = ($notify -ne [IntPtr]::Zero -or $standalone.Count -gt 0)
+        Hosted = $hosted
+        HostProcess = $hostName
+        Standalone = $standalone.Count -gt 0
+        NotifyWindow = ($notify -ne [IntPtr]::Zero)
+    }
+}
+
+# Wait for the setup's own startup path. A hosted dock has no separate ZLagDock.exe process.
+$dockState = Get-DockState
+for ($i = 0; $i -lt 30 -and -not $dockState.Running; $i++) {
+    Start-Sleep -Seconds 2
+    $dockState = Get-DockState
+}
+$autoStarted = $dockState.Running
+$taskObject = Get-DockTask
+for ($i = 0; $i -lt 15 -and -not $taskObject; $i++) {
+    Start-Sleep -Seconds 2
+    $taskObject = Get-DockTask
+}
+$dockState = Get-DockState
+$autoStarted = $dockState.Running
+$registration = Get-DockRegistration
+$dir = Get-DockDirectory
+$exe = if ($dir) { Join-Path $dir 'ZLagDock.exe' } else { '' }
+$shims = if ($dir) { @(Get-ChildItem -LiteralPath $dir -Filter 'ZLagDockShim*.dll' -ErrorAction SilentlyContinue) } else { @() }
+$version = if ($exe -and (Test-Path -LiteralPath $exe)) { (Get-Item -LiteralPath $exe).VersionInfo.FileVersion } else { '' }
+$runValue = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Z LAG Dock' -ErrorAction SilentlyContinue
+$runText = if ($runValue) { [string]$runValue.PSObject.Properties['Z LAG Dock'].Value } else { '' }
+$shimKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjects\{7C3A9E52-4D6B-4F1A-9E8D-2B5C6A7D8E9F}'
+$comKey = 'HKCU:\Software\Classes\CLSID\{7C3A9E52-4D6B-4F1A-9E8D-2B5C6A7D8E9F}\InprocServer32'
+$shimRegistered = (Test-Path -LiteralPath $shimKey) -and (Test-Path -LiteralPath $comKey)
+$registered = ($null -ne $registration -and $version -ne '' -and $dir -and $shims.Count -gt 0 -and $runText -match '--autostart' -and $shimRegistered)
+$task = [bool]$taskObject
+$running = $dockState.Running
+# A hosted shell can start without the optional fast-start task; a standalone dock must have it.
+$taskOk = $task -or $dockState.Hosted
+
 (New-Object -ComObject Shell.Application).MinimizeAll()
-Start-Sleep -Seconds 5
+$taskbarTrace = @()
+for ($i = 0; $i -lt 20; $i++) {
+    $visible = Test-TaskbarVisible
+    $taskbarTrace += $visible
+    if (-not $visible) { break }
+    Start-Sleep -Milliseconds 500
+}
+Start-Sleep -Seconds 2
 Save-Screen 'desktop'
-$task = [bool](Get-DockTask)
-$running = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
+$taskObject = Get-DockTask
+$task = [bool]$taskObject
+$taskOk = $task -or $dockState.Hosted
 $hidden = -not (Test-TaskbarVisible)
-$names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name)
+$names = @()
+try { $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name) } catch { }
 $inPanel = $names -contains 'Z LAG Dock'
-$version = if (Test-Path "$dir\ZLagDock.exe") { (Get-Item "$dir\ZLagDock.exe").VersionInfo.FileVersion }
-Write-Host "::notice title=info4::task=$task startedBySetup=$autoStarted running=$running taskbarHidden=$hidden inControlPanel=$inPanel version=$version"
-$ok = $task -and $autoStarted -and $running -and $hidden -and $inPanel
+$startupOk = ($runText -match '--autostart') -and $shimRegistered
+Write-Host "::notice title=info4::registered=$registered version=$version dir=$dir task=$task taskName=$($taskObject.TaskName) startedBySetup=$autoStarted running=$running hosted=$($dockState.Hosted) host=$($dockState.HostProcess) standalone=$($dockState.Standalone) notify=$($dockState.NotifyWindow) startup=$startupOk taskbarHidden=$hidden inControlPanel=$inPanel shim=$shimRegistered run=$runText"
+$ok = $registered -and $autoStarted -and $running -and $hidden -and $startupOk -and $taskOk
 # Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
 # edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
 # and NO overlap. We verify the window's rect covers the whole primary screen.
@@ -131,7 +226,7 @@ $area = New-Object ZLag.Max+R
 $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $zoomed = [ZLag.Max]::IsZoomed($window)
 $fills = ($area.L -le $b.Left) -and ($area.T -le $b.Top) -and ($area.Ri -ge $b.Right) -and ($area.B -ge $b.Bottom)
-$dockAlive = [bool](Get-Process ZLagDock -ErrorAction SilentlyContinue)
+$dockAlive = (Get-DockState).Running
 Write-Host "::notice title=maxinfo::zoomed=$zoomed fillsScreen=$fills dockAlive=$dockAlive rect=$($area.L),$($area.T),$($area.Ri),$($area.B) screenW=$($b.Width) screenH=$($b.Height)"
 Save-Screen 'maximized'
 [ZLag.Max]::ShowWindow($window, 9) | Out-Null   # SW_RESTORE
@@ -146,11 +241,24 @@ Save-Screen 'explorer'
 if (-not $installed) {
     Stop-Service LanmanServer -Force -ErrorAction SilentlyContinue
     Set-Service LanmanServer -StartupType Disabled -ErrorAction SilentlyContinue
-    cmd.exe /c "`"$dir\Remove Z LAG Dock.cmd`" < nul" | Out-Null
-    Start-Sleep -Seconds 10
-    $removed = -not (Test-Path "$dir\ZLagDock.exe") -and -not (Get-DockTask) -and (Test-TaskbarVisible)
+    $uninstall = if ($registration) { [string]$registration.UninstallString.Trim('"') } else { '' }
+    $removed = $false
+    if ($uninstall -and (Test-Path -LiteralPath $uninstall)) {
+        Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru | Out-Null
+        $deadline = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $deadline) {
+            $stillRegistered = Get-DockRegistration
+            $stillTask = Get-DockTask
+            $stillExe = ($exe -and (Test-Path -LiteralPath $exe))
+            if (-not $stillRegistered -and -not $stillTask -and -not $stillExe) { break }
+            Start-Sleep -Seconds 2
+        }
+        $afterState = Get-DockState
+        $removed = (-not (Get-DockRegistration) -and -not (Get-DockTask) -and -not $stillExe -and -not $afterState.Running -and (Test-TaskbarVisible))
+    }
     Write-Host "::notice title=info5::uninstalled=$removed"
     $ok = $ok -and $removed
     Save-Screen 'stopped'
 }
-if (-not $ok) { Write-Host '::error::Z LAG Dock hand-over check failed'; if (-not $installed) { exit 1 } }
+if (-not $ok) { Write-Host '::error::Z LAG Dock hand-over check failed'; exit 1 }
+exit 0

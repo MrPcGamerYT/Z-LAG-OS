@@ -52,6 +52,8 @@ Set-ThemeValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation' 
 
 # ---------------- 3. Z LAG Dock (its own repository) ----------------
 & (Join-Path $PSScriptRoot 'install_dock.ps1')
+$dockStatus = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -ErrorAction SilentlyContinue).DockInstallStatus
+if ($dockStatus -ne 'OK') { exit 1 }
 
 # Apply the repository's Windows 11-style folder icon after the Explorer option.
 # This changes folder icons only; it does not change taskbar or dock behaviour.

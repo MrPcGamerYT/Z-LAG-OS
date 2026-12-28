@@ -5,6 +5,9 @@ on:
     paths:
       - .github/workflows/vm-test.yml
       - tests/vm/**
+      - tests/visual_test.ps1
+      - src/Executables/install_dock.ps1
+      - src/Executables/zlag_theme.ps1
 permissions:
   contents: read
   checks: write
