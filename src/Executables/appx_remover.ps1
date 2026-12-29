@@ -96,6 +96,16 @@ function Test-AppxRequestedPackage {
             $displayName -eq $Requested -or $packageName -like "$Requested*")
 }
 
+function Test-AppxExcludedPackage {
+    param([object]$Package)
+    $identity = [string]$Package.PackageFullName + ' ' + [string]$Package.PackageName + ' ' +
+        [string]$Package.PackageFamilyName + ' ' + [string]$Package.DisplayName
+    foreach ($excluded in $ExcludePackages) {
+        if ($identity -like "*$excluded*") { return $true }
+    }
+    return $false
+}
+
 # Filter out packages to keep
 $FilteredPackages = @()
 foreach ($package in $Packages) {
@@ -126,10 +136,7 @@ foreach ($package in $FilteredPackages) {
     $matchingPackages = @($allPackages | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
 
     if ($ExcludePackages.Count -gt 0) {
-        $matchingPackages = @($matchingPackages | Where-Object {
-            $fullPackageName = $_.PackageFullName
-            -not ($ExcludePackages | Where-Object { $fullPackageName -like "*$_*" })
-        })
+        $matchingPackages = @($matchingPackages | Where-Object { -not (Test-AppxExcludedPackage -Package $_) })
     }
 
     foreach ($pkg in $matchingPackages) {
@@ -205,7 +212,9 @@ try {
 foreach ($package in $FilteredPackages) {
     # Do not try to bypass Windows' NonRemovable safety gate through provisioning.
     if ($nonRemovableRequests -contains $package) { continue }
-    $matches = @($provisioned | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+    $matches = @($provisioned | Where-Object {
+        (Test-AppxRequestedPackage -Package $_ -Requested $package) -and -not (Test-AppxExcludedPackage -Package $_)
+    })
     foreach ($pkg in $matches) {
         $identity = [string]$pkg.PackageFullName + ' ' + [string]$pkg.PackageName + ' ' + [string]$pkg.DisplayName
         if (Test-AppxProtectedName $identity) {
@@ -225,8 +234,12 @@ try {
     $remainingInstalled = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
     $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     foreach ($package in $FilteredPackages) {
-        $installedMatches = @($remainingInstalled | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
-        $provisionedMatches = @($remainingProvisioned | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+        $installedMatches = @($remainingInstalled | Where-Object {
+            (Test-AppxRequestedPackage -Package $_ -Requested $package) -and -not (Test-AppxExcludedPackage -Package $_)
+        })
+        $provisionedMatches = @($remainingProvisioned | Where-Object {
+            (Test-AppxRequestedPackage -Package $_ -Requested $package) -and -not (Test-AppxExcludedPackage -Package $_)
+        })
         foreach ($pkg in $installedMatches) {
             if (-not (Test-AppxProtectedName $pkg.PackageFullName)) {
                 Record-AppxFailure "Still registered after removal: $($pkg.PackageFullName)"
