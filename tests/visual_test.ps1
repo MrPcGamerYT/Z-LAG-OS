@@ -42,6 +42,14 @@ function Start-Desktop {
     Start-Sleep -Seconds 12
 }
 
+function Get-ExplorerShimModules {
+    try {
+        return @(Get-Process explorer -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Modules } |
+            Where-Object { $_.ModuleName -like 'ZLagDockShim*' })
+    } catch { return @() }
+}
+
 $build = [Environment]::OSVersion.Version.Build
 Write-Host "::notice title=info::build $build, explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
 
@@ -73,6 +81,9 @@ foreach ($marker in 'FxTaskbar', 'FxExplorer') {
     if ($after -ne $choiceBefore[$marker]) { throw "$marker was changed by the dock installer" }
 }
 Write-Host "::notice title=dockChoices::FxTaskbar=$($choiceBefore['FxTaskbar']) FxExplorer=$($choiceBefore['FxExplorer']) preserved=True"
+$initialDockProcesses = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
+$initialExplorerModules = @(Get-ExplorerShimModules)
+Write-Host ("::notice title=dockInitial::standalone={0} explorerShim={1}" -f $initialDockProcesses.Count, $initialExplorerModules.Count)
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 }
@@ -87,6 +98,19 @@ Add-Type -Namespace ZLag -Name Shell -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowThreadProcessId(System.IntPtr w, out uint pid);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int GetClassName(System.IntPtr w, System.Text.StringBuilder text, int max);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc proc, System.IntPtr lParam);
+ public delegate bool EnumWindowsProc(System.IntPtr w, System.IntPtr lParam);
+ public static System.IntPtr[] DockWindowHandles() {
+     var handles = new System.Collections.Generic.List<System.IntPtr>();
+     EnumWindows(delegate(System.IntPtr w, System.IntPtr p) {
+         var cls = new System.Text.StringBuilder(256);
+         GetClassName(w, cls, cls.Capacity);
+         if (cls.ToString() == "Z LAG Dock-notify") { handles.Add(w); }
+         return true;
+     }, System.IntPtr.Zero);
+     return handles.ToArray();
+ }
 '@
 # Explorer's taskbar, not the dock's tray window of the same class.
 function Test-TaskbarVisible {
@@ -119,7 +143,10 @@ function Get-DockTask {
 }
 function Get-DockState {
     $standalone = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
-    $notify = [ZLag.Shell]::FindWindow('Z LAG Dock-notify', $null)
+    $dockWindows = @([ZLag.Shell]::DockWindowHandles())
+    $notify = if ($dockWindows.Count -gt 0) { $dockWindows[0] } else { [IntPtr]::Zero }
+    $explorerModules = @(Get-ExplorerShimModules)
+    $explorerShim = $explorerModules.Count -gt 0
     $windowPid = [uint32]0
     $hostName = ''
     $hosted = $false
@@ -139,6 +166,8 @@ function Get-DockState {
         HostProcess = $hostName
         Standalone = $standalone.Count -gt 0
         NotifyWindow = ($notify -ne [IntPtr]::Zero)
+        ExplorerShim = $explorerShim
+        DockWindows = $dockWindows.Count
     }
 }
 
@@ -190,7 +219,7 @@ $names = @()
 try { $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name) } catch { }
 $inPanel = $names -contains 'Z LAG Dock'
 $startupOk = ($runText -match '--autostart') -and $shimRegistered
-Write-Host "::notice title=info4::registered=$registered version=$version dir=$dir task=$task taskName=$($taskObject.TaskName) startedBySetup=$autoStarted running=$running hosted=$($dockState.Hosted) host=$($dockState.HostProcess) standalone=$($dockState.Standalone) notify=$($dockState.NotifyWindow) startup=$startupOk taskbarHidden=$hidden inControlPanel=$inPanel shim=$shimRegistered run=$runText"
+Write-Host "::notice title=info4::registered=$registered version=$version dir=$dir task=$task taskName=$($taskObject.TaskName) startedBySetup=$autoStarted running=$running hosted=$($dockState.Hosted) host=$($dockState.HostProcess) standalone=$($dockState.Standalone) notify=$($dockState.NotifyWindow) explorerShim=$($dockState.ExplorerShim) dockWindows=$($dockState.DockWindows) startup=$startupOk taskbarHidden=$hidden inControlPanel=$inPanel shim=$shimRegistered run=$runText"
 $ok = $registered -and $autoStarted -and $running -and $hidden -and $startupOk -and $taskOk
 # Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
 # edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
