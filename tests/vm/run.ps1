@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $home_ = 'C:\zlagvm'
 $results = Join-Path $home_ 'results'
+$debloatVerifier = Join-Path $home_ 'repo/tests/vm/verify_debloat.ps1'
 
 function Log([string]$Text) {
     Add-Content (Join-Path $results 'progress.log') ('{0:HH:mm:ss}  {1}' -f (Get-Date), $Text)
@@ -69,7 +70,6 @@ if ($stage -eq 1) {
         "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount) " +
             ($mixedRealityBefore.Identities -join ' ')
     }
-    $debloatVerifier = Join-Path $home_ 'repo/tests/vm/verify_debloat.ps1'
     & $debloatVerifier -Baseline -Results $results -RepoRoot "$home_\repo"
     if ($LASTEXITCODE -ne 0) { Log "CHECK debloatBaseline = FAIL: verifier exit $LASTEXITCODE" }
     # Baseline: which of these errors does untouched Windows already log?
