@@ -3,7 +3,7 @@
 [![License: Use Only](https://img.shields.io/badge/License-Proprietary%20%2F%20Use--Only-red.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d7.svg)](https://www.microsoft.com/windows)
 [![Framework: AME Wizard](https://img.shields.io/badge/Framework-AME%20Wizard-orange.svg)](https://ameliorated.io/)
-[![Version: 6.2](https://img.shields.io/badge/Version-6.2-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
+[![Version: 6.3](https://img.shields.io/badge/Version-6.3-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
 [![Build: Stable](https://img.shields.io/badge/Build-Stable-brightgreen.svg)]()
 
 > **Maximum FPS. Zero Lag. No Bloat.** A performance-first AME Wizard playbook engineered for competitive gaming, Android emulators (BlueStacks / MSI App Player / LDPlayer), and low-end hardware — universal for **Windows 10 and Windows 11**.
@@ -286,6 +286,14 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 ## 📜 Changelog
 
 <details>
+<summary><b>v6.3 — Reliable Z LAG Dock installation</summary>
+
+- Uses the verified ZLagDock v7 silent installer with SHA-256 validation
+- Adds per-user registration checks and a public release-page fallback
+- Preserves the selected feature markers and verifies dock uninstall cleanup
+</details>
+
+<details>
 <summary><b>v6.2 — Dark appearance and security notification fix</summary>
 
 - Restored the dark-black appearance and added Windows 11-style Z LAG folder and drive icons using the Playbook Z artwork
@@ -487,4 +495,4 @@ Written permission from the copyright owner (**MR.PC GAMER / Z-LAG Community**) 
 **⭐ Star this repo if you got an FPS boost!**
 
 ---
-*Z LAG OS v6.2 — Zero Lag, Max Performance. Built for gamers, by gamers.*
+*Z LAG OS v6.3 — Zero Lag, Max Performance. Built for gamers, by gamers.*

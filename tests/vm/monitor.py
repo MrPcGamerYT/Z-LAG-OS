@@ -86,6 +86,10 @@ except OSError:
 security_ok = 'CHECK securityNotificationPolicies = PASS' in progress_text
 if not security_ok:
     print('security notification policy check missing or failed', flush=True)
-ok = ok and security_ok
+dock_ok = ('CHECK dockIntegration = PASS' in progress_text and
+           'CHECK dockUninstall = PASS' in progress_text)
+if not dock_ok:
+    print('dock installation/handoff/uninstall check missing or failed', flush=True)
+ok = ok and security_ok and dock_ok
 print('completed' if ok else 'did not complete', flush=True)
 raise SystemExit(0 if ok else 1)
