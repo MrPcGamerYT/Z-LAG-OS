@@ -1,7 +1,7 @@
 title: Universal Windows 11 Optimisations (Process & RAM Floor)
 actions:
   # 1. STRIP CORE METRO SHELL GRAPHICS PACK (Universal Package Removal)
-  - !powerShell: {command: 'Get-AppxPackage -AllUsers *WebExperience* | Remove-AppxPackage -ErrorAction SilentlyContinue', option: 'ms-remove'}
+  - !powerShell: {command: 'Get-AppxPackage -AllUsers *WebExperience* | Remove-AppxPackage -ErrorAction SilentlyContinue', option: 'ms-remove', runas: currentUserElevated}
 
   # 2. UNIVERSAL TASKBAR ALIGNMENT & EXTRA FEATURE DE-BLOAT
   - !registryValue: {path: 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: 'TaskbarAl', type: REG_DWORD, data: '1'}

@@ -12,6 +12,7 @@ actions:
       option: 'ms-remove'
       wait: true
       exeDir: true
+      runas: currentUserElevated
       command: |
         .\appx_remover.ps1 -Packages @(
           'Microsoft.Windows.SecureAssessmentBrowser',

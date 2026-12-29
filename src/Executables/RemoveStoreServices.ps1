@@ -40,6 +40,21 @@ function Test-ZLagProtectedVendor {
     return ($hay -match 'nvidia|amd|advanced micro devices|intel')
 }
 
+function Test-StorePackageRequest {
+    param([object]$Pkg, [string]$Request)
+    $values = @(
+        [string]$Pkg.Name,
+        [string]$Pkg.PackageFullName,
+        [string]$Pkg.PackageFamilyName,
+        [string]$Pkg.DisplayName,
+        [string]$Pkg.PackageName
+    )
+    foreach ($value in $values) {
+        if ($value -eq $Request -or $value -like "${Request}_*") { return $true }
+    }
+    return $false
+}
+
 # AppX deployment must be available while removing registered/provisioned apps.
 foreach ($name in @('AppXSvc', 'ClipSVC', 'StateRepository')) {
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
@@ -56,7 +71,7 @@ try {
     exit 1
 }
 foreach ($Pkg in $StorePackages) {
-    $installed | Where-Object { $_.Name -eq $Pkg -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
+    $installed | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
         try {
             Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
@@ -64,7 +79,7 @@ foreach ($Pkg in $StorePackages) {
             Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
         }
     }
-    $provisioned | Where-Object { $_.DisplayName -eq $Pkg -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
+    $provisioned | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
         try {
             Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
@@ -142,10 +157,27 @@ try {
 }
 
 # Verify actual state, not just whether the removal commands were invoked.
+$remaining = @()
+$remainingProvisioned = @()
 try {
-    $remaining = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $_.Name -in $StorePackages })
-    $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
-        Where-Object { $_.DisplayName -in $StorePackages })
+    $installedAfter = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    $provisionedAfter = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+    $remaining = @($installedAfter | Where-Object {
+        $package = $_
+        $match = $false
+        foreach ($request in $StorePackages) {
+            if (Test-StorePackageRequest -Pkg $package -Request $request) { $match = $true; break }
+        }
+        $match -and -not (Test-ZLagProtectedVendor -Pkg $package)
+    })
+    $remainingProvisioned = @($provisionedAfter | Where-Object {
+        $package = $_
+        $match = $false
+        foreach ($request in $StorePackages) {
+            if (Test-StorePackageRequest -Pkg $package -Request $request) { $match = $true; break }
+        }
+        $match -and -not (Test-ZLagProtectedVendor -Pkg $package)
+    })
     foreach ($package in $remaining) { $failures.Add("Still registered: $($package.PackageFullName)") }
     foreach ($package in $remainingProvisioned) { $failures.Add("Still provisioned: $($package.PackageName)") }
     foreach ($Svc in $StoreServices) {
@@ -155,6 +187,19 @@ try {
     }
 } catch {
     $failures.Add("Verification failed: $($_.Exception.Message)")
+}
+
+# A failed command can be transient when another removal already cleared the
+# package. The fresh inventory above is authoritative: retain command errors
+# only while a requested package remains, and always retain service or
+# verification failures. This prevents a false nonzero completion marker.
+$allFailures = $failures.ToArray()
+$failures = New-Object 'System.Collections.Generic.List[string]'
+foreach ($failure in $allFailures) {
+    $packageAttempt = ($failure -like 'Could not remove*' -or $failure -like 'Could not deprovision*')
+    if (-not $packageAttempt -or $remaining.Count -gt 0 -or $remainingProvisioned.Count -gt 0) {
+        $failures.Add($failure)
+    }
 }
 if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Warning "[Z-LAG] $_" }

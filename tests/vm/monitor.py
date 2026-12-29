@@ -71,7 +71,7 @@ while time.time() - start < 320 * 60:
 
 # Hand over every result file, in pieces.
 for path in sorted((base / 'shared').glob('*')):
-    if path.is_file() and path.suffix in ('.log', '.txt', '.jpg', '.csv'):
+    if path.is_file() and path.suffix in ('.log', '.txt', '.jpg', '.csv', '.json'):
         raw = path.read_bytes()[-600_000:]
         encoded = base64.b64encode(raw).decode()
         for part in range(0, len(encoded), 60000):

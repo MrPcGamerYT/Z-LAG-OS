@@ -49,6 +49,10 @@ $KeepApps = @(
     'Microsoft.Windows.Explorer',
     'Microsoft.Windows.ShellExperienceHost',
     'Microsoft.Windows.StartMenuExperienceHost',
+    # These inbox system packages are marked NonRemovable by Windows.
+    # Report them as protected instead of attempting unsupported removal.
+    'Microsoft.Windows.SecureAssessmentBrowser',
+    'Microsoft.Windows.PeopleExperienceHost',
     'Microsoft.Windows.Search',
     'Microsoft.VCLibs',
     'Microsoft.UI.Xaml',

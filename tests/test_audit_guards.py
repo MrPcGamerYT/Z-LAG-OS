@@ -68,7 +68,7 @@ class AuditGuardTests(unittest.TestCase):
         self.assert_rejected('build-release.yml', 'set -euo pipefail', 'set -euo pipefail\n          git push origin :refs/tags/example')
 
     def test_broken_store_member_syntax(self):
-        self.assert_rejected('RemoveStoreServices.ps1', '$_.DisplayName -eq $Pkg', '$_ .DisplayName -eq $Pkg', validation.validate_store_removal_contract)
+        self.assert_rejected('RemoveStoreServices.ps1', '$_.PackageFullName', '$_ .PackageFullName', validation.validate_store_removal_contract)
 
     def test_readonly_host_assignment(self):
         self.assert_rejected('add_update_hosts.ps1', '$defenderEndpoints =', "$Host = 'bad'\n$defenderEndpoints =", validation.validate_network_hosts_regressions)

@@ -110,9 +110,10 @@ function Capture-StartMenu {
     try {
         if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
         Start-Sleep -Seconds 5
-        # shell:startmenu works in the interactive user session on both Windows
-        # versions; the screenshot is evidence, while package inventory is the gate.
-        Start-Process 'shell:startmenu' -ErrorAction Stop | Out-Null
+        # Start-Process does not resolve shell: URIs in Windows PowerShell 5.1.
+        # Explorer does, and this works in the interactive user session on both
+        # Windows versions. The screenshot is evidence; package inventory is the gate.
+        Start-Process 'explorer.exe' -ArgumentList 'shell:startmenu' -ErrorAction Stop | Out-Null
         Start-Sleep -Seconds 10
         $hostRunning = [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue)
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
