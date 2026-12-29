@@ -109,7 +109,7 @@ if (Test-ZLagChoice 'DisableUpdates') {
 # ---------------- 5. Verify and report ----------------
 $report = New-Object 'System.Collections.Generic.List[string]'
 $report.Add('Z LAG OS - Setup Report  (' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ')')
-$report.Add('PASS = verified in effect.  CHECK = not verified; see the details below.')
+$report.Add('PASS = check passed.  CHECK = not verified; see the details below.')
 $report.Add('')
 
 function Test-ZLagServicesDisabled {

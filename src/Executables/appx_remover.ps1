@@ -13,12 +13,19 @@ $ErrorActionPreference = "SilentlyContinue"
 $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
 if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 $removalFailures = @()
+$removalErrors = @()
 New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
 New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value '' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
 
 function Record-AppxFailure {
     param([string]$Message)
     if ($removalFailures -notcontains $Message) { $script:removalFailures += $Message }
+    Write-Output "[Z-LAG] $Message"
+}
+
+function Record-AppxRemovalError {
+    param([string]$Message)
+    if ($removalErrors -notcontains $Message) { $script:removalErrors += $Message }
     Write-Output "[Z-LAG] $Message"
 }
 
@@ -85,7 +92,7 @@ function Test-AppxRequestedPackage {
     $fullName = [string]$Package.PackageFullName
     $displayName = [string]$Package.DisplayName
     $packageName = [string]$Package.PackageName
-    return ($name -eq $Requested -or $family -eq $Requested -or $fullName -like "$Requested_*" -or
+    return ($name -eq $Requested -or $family -eq $Requested -or $fullName -like "${Requested}_*" -or
             $displayName -eq $Requested -or $packageName -like "$Requested*")
 }
 
@@ -171,7 +178,7 @@ foreach ($package in $FilteredPackages) {
                     Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
                 }
             } catch {
-                Record-AppxFailure "Could not remove $fullPackageName for user ${userSid}: $($_.Exception.Message)"
+                Record-AppxRemovalError "Could not remove $fullPackageName for user ${userSid}: $($_.Exception.Message)"
             }
         }
 
@@ -182,7 +189,7 @@ foreach ($package in $FilteredPackages) {
                 Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
             }
         } catch {
-            Record-AppxFailure "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
+            Record-AppxRemovalError "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
         }
     }
 }
@@ -208,7 +215,7 @@ foreach ($package in $FilteredPackages) {
         try {
             Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
-            Record-AppxFailure "Could not deprovision $($pkg.DisplayName): $($_.Exception.Message)"
+            Record-AppxRemovalError "Could not deprovision $($pkg.DisplayName): $($_.Exception.Message)"
         }
     }
 }
