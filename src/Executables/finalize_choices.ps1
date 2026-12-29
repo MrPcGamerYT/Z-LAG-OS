@@ -43,8 +43,8 @@ if (Test-ZLagChoice 'RemovePrinting') {
         try {
             Disable-WindowsOptionalFeature -Online -FeatureName $feature -NoRestart -ErrorAction Stop | Out-Null
         } catch {
-            $optionalFeatureFailures += "$feature: $($_.Exception.Message)"
-            Write-Output "[Z-LAG] Could not disable $feature: $($_.Exception.Message)"
+            $optionalFeatureFailures += "${feature}: $($_.Exception.Message)"
+            Write-Output "[Z-LAG] Could not disable ${feature}: $($_.Exception.Message)"
         }
     }
     # Hide every Print / Print To verb (LegacyDisable is reversible).

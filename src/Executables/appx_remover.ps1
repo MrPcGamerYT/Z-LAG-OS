@@ -171,7 +171,7 @@ foreach ($package in $FilteredPackages) {
                     Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
                 }
             } catch {
-                Record-AppxFailure "Could not remove $fullPackageName for user $userSid: $($_.Exception.Message)"
+                Record-AppxFailure "Could not remove $fullPackageName for user ${userSid}: $($_.Exception.Message)"
             }
         }
 
