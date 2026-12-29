@@ -9,6 +9,7 @@ foreach ($file in $files) {
     $errors = $null
     [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
     foreach ($parseError in $errors) {
+        Write-Host ("::error file=$($file.Name),line=$($parseError.Extent.StartLineNumber),col=$($parseError.Extent.StartColumnNumber)::$($parseError.Message)")
         Write-Host ($file.Name + ':' + $parseError.Extent.StartLineNumber + ': ' + $parseError.Message)
         $failed = $true
     }
