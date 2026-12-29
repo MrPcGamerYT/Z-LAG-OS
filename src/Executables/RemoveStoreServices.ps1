@@ -7,10 +7,12 @@
 # ==============================================================================
 
 $ErrorActionPreference = "Continue"
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$isAdmin = ([Security.Principal.WindowsPrincipal]$currentIdentity).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
-if (-not $isAdmin) {
+$isSystem = ($currentIdentity.Name -eq 'NT AUTHORITY\SYSTEM')
+if (-not $isAdmin -and -not $isSystem) {
     Write-Error '[Z-LAG] Administrator or SYSTEM privileges are required.'
     exit 1
 }
@@ -55,6 +57,21 @@ function Test-StorePackageRequest {
     return $false
 }
 
+function Test-StoreBundle {
+    param([object]$Pkg)
+    return ([string]$Pkg.IsBundle -eq 'True' -or [string]$Pkg.PackageType -eq 'Bundle')
+}
+
+function Get-StoreRemovalCandidates {
+    param([object[]]$Packages, [string]$Request)
+    $matches = @($Packages | Where-Object {
+        (Test-StorePackageRequest -Pkg $_ -Request $Request) -and -not (Test-ZLagProtectedVendor -Pkg $_)
+    })
+    $bundles = @($matches | Where-Object { Test-StoreBundle -Pkg $_ })
+    if ($bundles.Count -gt 0) { return $bundles }
+    return $matches
+}
+
 # AppX deployment must be available while removing registered/provisioned apps.
 foreach ($name in @('AppXSvc', 'ClipSVC', 'StateRepository')) {
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
@@ -63,7 +80,7 @@ foreach ($name in @('AppXSvc', 'ClipSVC', 'StateRepository')) {
 }
 try {
     $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-    $installed = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
 } catch {
     $message = "Cannot enumerate AppX packages: $($_.Exception.Message)"
     Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
@@ -71,7 +88,7 @@ try {
     exit 1
 }
 foreach ($Pkg in $StorePackages) {
-    $installed | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
+    Get-StoreRemovalCandidates -Packages $installed -Request $Pkg | ForEach-Object {
         try {
             Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
@@ -160,7 +177,7 @@ try {
 $remaining = @()
 $remainingProvisioned = @()
 try {
-    $installedAfter = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    $installedAfter = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
     $provisionedAfter = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     $remaining = @($installedAfter | Where-Object {
         $package = $_

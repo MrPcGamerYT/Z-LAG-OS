@@ -163,7 +163,7 @@ Add-ZLagResult 'Microsoft Store' 'StoreRemoved' {
     try {
         $state = Get-ItemProperty -LiteralPath $ZLagKey -Name 'StoreRemovalComplete' -ErrorAction SilentlyContinue
         $storePackages = @('Microsoft.WindowsStore', 'Microsoft.StorePurchaseApp', 'Microsoft.Services.Store.Engagement')
-        $remaining = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $_.Name -in $storePackages })
+        $remaining = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop | Where-Object { $_.Name -in $storePackages })
         $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
             Where-Object { $_.DisplayName -in $storePackages })
         $complete = ($state -and [int]$state.StoreRemovalComplete -eq 1)

@@ -110,11 +110,70 @@ function Capture-StartMenu {
     try {
         if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
         Start-Sleep -Seconds 5
-        # Start-Process does not resolve shell: URIs in Windows PowerShell 5.1.
-        # Explorer does, and this works in the interactive user session on both
-        # Windows versions. The screenshot is evidence; package inventory is the gate.
-        Start-Process 'explorer.exe' -ArgumentList 'shell:startmenu' -ErrorAction Stop | Out-Null
-        Start-Sleep -Seconds 10
+
+        # shell:startmenu opens the Start Menu *folder* in Explorer; it does not
+        # open the Start Menu UI. Ctrl+Esc opens the actual shell surface in the
+        # interactive Windows session. Keep the input and foreground check in
+        # one small native helper so the screenshot cannot pass for Explorer.
+        $source = @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+public static class ZLagStartMenu
+{
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    public static void OpenStart()
+    {
+        const uint keyUp = 0x0002;
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);       // Ctrl down
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x1B, 0, 0, UIntPtr.Zero);       // Escape down
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x1B, 0, keyUp, UIntPtr.Zero);   // Escape up
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x11, 0, keyUp, UIntPtr.Zero);   // Ctrl up
+    }
+
+    public static string GetForegroundProcessName()
+    {
+        IntPtr window = GetForegroundWindow();
+        if (window == IntPtr.Zero) { return string.Empty; }
+        uint processId = 0;
+        GetWindowThreadProcessId(window, out processId);
+        if (processId == 0) { return string.Empty; }
+        try
+        {
+            return Process.GetProcessById((int)processId).ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+}
+'@
+        Add-Type -TypeDefinition $source
+        $foreground = [ZLagStartMenu]::GetForegroundProcessName()
+        if ($foreground -ne 'StartMenuExperienceHost') {
+            [ZLagStartMenu]::OpenStart()
+        }
+
+        # The host can be running in the background for a long time. Wait for
+        # its actual window to become foreground before taking evidence.
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            $foreground = [ZLagStartMenu]::GetForegroundProcessName()
+            if ($foreground -eq 'StartMenuExperienceHost') { break }
+            Start-Sleep -Milliseconds 500
+        }
         $hostRunning = [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue)
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -128,10 +187,10 @@ function Capture-StartMenu {
             $bitmap.Dispose()
         }
         $length = if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path).Length } else { 0 }
-        if ($hostRunning -and $length -gt 1000) {
-            return "CAPTURED: $path bytes=$length host=$hostRunning"
+        if ($hostRunning -and $foreground -eq 'StartMenuExperienceHost' -and $length -gt 1000) {
+            return "CAPTURED: $path bytes=$length host=$hostRunning foreground=$foreground"
         }
-        return "FAIL: Start menu was not available (host=$hostRunning bytes=$length)"
+        return "FAIL: Start menu was not foreground (host=$hostRunning foreground=$foreground bytes=$length)"
     } catch {
         return "FAIL: $($_.Exception.Message)"
     } finally {
@@ -144,7 +203,9 @@ function Capture-StartMenu {
 
 try {
     New-Item -ItemType Directory -Path $Results -Force | Out-Null
-    $installed = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    # Include Bundle parents; the default Main/Framework-only query can hide
+    # the very package that -AllUsers removal must target on Windows 11.
+    $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
     $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     $rows = @(Get-RequestRows -Installed $installed -Provisioned $provisioned)
 

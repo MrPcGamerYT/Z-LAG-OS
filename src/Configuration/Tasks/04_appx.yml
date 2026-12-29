@@ -12,7 +12,8 @@ actions:
       option: 'ms-remove'
       wait: true
       exeDir: true
-      runas: currentUserElevated
+      # Windows 11 all-user AppX servicing needs the machine context.
+      runas: system
       command: |
         .\appx_remover.ps1 -Packages @(
           'Microsoft.Windows.SecureAssessmentBrowser',

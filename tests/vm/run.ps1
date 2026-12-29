@@ -15,7 +15,7 @@ function Check([string]$Name, [scriptblock]$Test) {
     Log ('CHECK {0} = {1}' -f $Name, (($value | Out-String).Trim() -replace '\r?\n', '; '))
 }
 function Get-MixedRealityInventory {
-    $installed = @(Get-AppxPackage -AllUsers -Name '*MixedReality.Portal*' -ErrorAction SilentlyContinue)
+    $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -Name '*MixedReality.Portal*' -ErrorAction SilentlyContinue)
     $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
         Where-Object { $_.PackageName -like '*MixedReality.Portal*' })
     $identities = @($installed | ForEach-Object { $_.PackageFullName }) +

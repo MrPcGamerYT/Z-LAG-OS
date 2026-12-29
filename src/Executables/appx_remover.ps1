@@ -110,6 +110,28 @@ function Test-AppxExcludedPackage {
     return $false
 }
 
+function Get-AppxInventory {
+    # The default query omits Bundle parents. Windows 11 inbox apps can be
+    # bundles, and Remove-AppxPackage -AllUsers must target that parent.
+    return @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
+}
+
+function Test-AppxBundle {
+    param([object]$Package)
+    return ([string]$Package.IsBundle -eq 'True' -or [string]$Package.PackageType -eq 'Bundle')
+}
+
+function Get-AppxRemovalCandidates {
+    param([object[]]$Packages, [string]$Requested)
+    $matches = @($Packages | Where-Object {
+        (Test-AppxRequestedPackage -Package $_ -Requested $Requested) -and
+        -not (Test-AppxExcludedPackage -Package $_)
+    })
+    $bundles = @($matches | Where-Object { Test-AppxBundle -Package $_ })
+    if ($bundles.Count -gt 0) { return $bundles }
+    return $matches
+}
+
 # Filter out packages to keep
 $FilteredPackages = @()
 foreach ($package in $Packages) {
@@ -126,22 +148,16 @@ foreach ($package in $Packages) {
     }
 }
 
-$baseRegistryPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore"
 $nonRemovableRequests = @()
 try {
-    $allPackages = @(Get-AppxPackage -AllUsers -ErrorAction Stop |
-        Select-Object -Property @('Name', 'PackageFullName', 'PackageFamilyName', 'PackageUserInformation', 'NonRemovable'))
+    $allPackages = @(Get-AppxInventory)
 } catch {
     Record-AppxFailure "Could not enumerate installed AppX packages: $($_.Exception.Message)"
     $allPackages = @()
 }
 
 foreach ($package in $FilteredPackages) {
-    $matchingPackages = @($allPackages | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
-
-    if ($ExcludePackages.Count -gt 0) {
-        $matchingPackages = @($matchingPackages | Where-Object { -not (Test-AppxExcludedPackage -Package $_) })
-    }
+    $matchingPackages = @(Get-AppxRemovalCandidates -Packages $allPackages -Requested $package)
 
     foreach ($pkg in $matchingPackages) {
         $fullPackageName = $pkg.PackageFullName
@@ -167,24 +183,15 @@ foreach ($package in $FilteredPackages) {
 
         Write-Host "Removing package: $($fullPackageName)"
 
-        $deprovisionedPath = "$baseRegistryPath\Deprovisioned\$packageFamilyName"
-        if (-not (Test-Path -Path $deprovisionedPath)) {
-            New-Item -Path $deprovisionedPath -Force | Out-Null
-        }
-
-        $inboxAppsPath = "$baseRegistryPath\InboxApplications\$fullPackageName"
-        if (Test-Path $inboxAppsPath) {
-            Remove-Item -Path $inboxAppsPath -Force -ErrorAction SilentlyContinue
-        }
-        
         foreach ($userInfo in $pkg.PackageUserInformation) {
             $userSid = $userInfo.UserSecurityID.SID
-            $endOfLifePath = "$baseRegistryPath\EndOfLife\$userSid\$fullPackageName"
-            New-Item -Path $endOfLifePath -Force | Out-Null
+            if (-not $userSid) { continue }
 
             try {
                 if ($Unregister) {
-                    Remove-AppxPackage -Package $fullPackageName -User $userSid -PreserveRoamableApplicationData -ErrorAction Stop | Out-Null
+                    # PreserveRoamableApplicationData is not valid with -User or
+                    # -AllUsers; the unregister path targets the current user.
+                    Remove-AppxPackage -Package $fullPackageName -ErrorAction Stop | Out-Null
                 } else {
                     Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
                 }
@@ -194,11 +201,7 @@ foreach ($package in $FilteredPackages) {
         }
 
         try {
-            if ($Unregister) {
-                Remove-AppxPackage -Package $fullPackageName -AllUsers -PreserveRoamableApplicationData -ErrorAction Stop | Out-Null
-            } else {
-                Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
-            }
+            Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
             Record-AppxRemovalError "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
         }
@@ -235,7 +238,7 @@ foreach ($package in $FilteredPackages) {
 
 # Verify the resulting state, including packages Windows marked NonRemovable.
 try {
-    $remainingInstalled = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    $remainingInstalled = @(Get-AppxInventory)
     $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     foreach ($package in $FilteredPackages) {
         $installedMatches = @($remainingInstalled | Where-Object {

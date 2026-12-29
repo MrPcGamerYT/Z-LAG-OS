@@ -5,6 +5,7 @@ actions:
   - !powerShell:
       wait: true
       exeDir: true
-      runas: currentUserElevated
+      # Store and AppX all-user servicing need the machine context.
+      runas: system
       command: '.\RemoveStoreServices.ps1'
   - !writeStatus: {status: "Store removal pass finished; check script verification output for any remaining packages/services."}
