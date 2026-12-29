@@ -13,6 +13,18 @@ function Check([string]$Name, [scriptblock]$Test) {
     try { $value = & $Test } catch { $value = "ERROR: $_" }
     Log ('CHECK {0} = {1}' -f $Name, (($value | Out-String).Trim() -replace '\r?\n', '; '))
 }
+function Get-MixedRealityInventory {
+    $installed = @(Get-AppxPackage -AllUsers -Name '*MixedReality.Portal*' -ErrorAction SilentlyContinue)
+    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+        Where-Object { $_.PackageName -like '*MixedReality.Portal*' })
+    $identities = @($installed | ForEach-Object { $_.PackageFullName }) +
+        @($provisioned | ForEach-Object { $_.PackageName })
+    [pscustomobject]@{
+        InstalledCount = $installed.Count
+        ProvisionedCount = $provisioned.Count
+        Identities = $identities
+    }
+}
 function Register-Logon([string]$Name, [string]$Script, [string]$Level, [switch]$AtLogon) {
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $Script"
     $principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\Docker" -LogonType Interactive -RunLevel $Level
@@ -46,6 +58,17 @@ function Snapshot([string]$Label) {
 if ($stage -eq 1) {
     Start-Sleep -Seconds 90
     Snapshot 'before'
+    # Save the actual package identities before the playbook changes the image.
+    # This makes a later absence check meaningful instead of passing on an app
+    # that was never installed in the VM.
+    $mixedRealityBefore = Get-MixedRealityInventory
+    Set-Content (Join-Path $results 'mixed-reality-before.txt') (
+        "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount)"
+    )
+    Check 'mixedRealityBefore' {
+        "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount) " +
+            ($mixedRealityBefore.Identities -join ' ')
+    }
     # Baseline: which of these errors does untouched Windows already log?
     Check 'serviceFailuresBefore' {
         $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7000, 7001, 7023, 7031, 7034; StartTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } -ErrorAction SilentlyContinue
@@ -101,6 +124,25 @@ if ($stage -eq 2) {
     # notification choice. The remove VM uses notifications-off; keep uses
     # notifications-keep in the workflow matrix.
     $vmOptions = @((Get-Content "$home_\options.txt" -Raw).Trim() -split '\s+')
+    $msRemove = $vmOptions -contains 'ms-remove'
+    $mixedRealityAfter = Get-MixedRealityInventory
+    $mixedRealityBeforeText = ''
+    $mixedRealityBeforeFile = Join-Path $results 'mixed-reality-before.txt'
+    if (Test-Path -LiteralPath $mixedRealityBeforeFile) {
+        $mixedRealityBeforeText = Get-Content -LiteralPath $mixedRealityBeforeFile -Raw
+    }
+    Check 'mixedRealityRemoval' {
+        if (-not $msRemove) { 'SKIPPED: ms-remove not selected' }
+        elseif ($mixedRealityAfter.InstalledCount -gt 0 -or $mixedRealityAfter.ProvisionedCount -gt 0) {
+            'FAIL: ' + ($mixedRealityAfter.Identities -join '; ')
+        }
+        elseif ($mixedRealityBeforeText -notmatch 'installed=[1-9]|provisioned=[1-9]') {
+            'SKIPPED: no Mixed Reality package in the before inventory'
+        }
+        else {
+            'PASS: installed=0 provisioned=0; before=' + $mixedRealityBeforeText.Trim()
+        }
+    }
     $defenderRemoved = $vmOptions -contains 'defender-disable'
     $securityNotificationPolicies = @(
         @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications'; Removed = '1'; Suppressed = '1' },

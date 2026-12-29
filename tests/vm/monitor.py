@@ -90,6 +90,14 @@ dock_ok = ('CHECK dockIntegration = PASS' in progress_text and
            'CHECK dockUninstall = PASS' in progress_text)
 if not dock_ok:
     print('dock installation/handoff/uninstall check missing or failed', flush=True)
-ok = ok and security_ok and dock_ok
+# The Windows 10 remove scenario must prove that a package present before the
+# playbook is absent afterward. A completed container or an empty baseline is
+# not evidence that Mixed Reality Portal was debloated.
+mixed_reality_ok = True
+if name == 'win10-remove':
+    mixed_reality_ok = 'CHECK mixedRealityRemoval = PASS' in progress_text
+    if not mixed_reality_ok:
+        print('Windows 10 Mixed Reality Portal removal check missing or failed', flush=True)
+ok = ok and security_ok and dock_ok and mixed_reality_ok
 print('completed' if ok else 'did not complete', flush=True)
 raise SystemExit(0 if ok else 1)

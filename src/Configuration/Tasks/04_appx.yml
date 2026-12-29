@@ -50,7 +50,7 @@ actions:
           'OutlookPWA',
           'Microsoft.Microsoft3DViewer',
           'Microsoft.Advertising',
-          'MixedReality.Portal',
+          'Microsoft.MixedReality.Portal',
           'Microsoft.MSPaint',
           'Microsoft.StartExperiencesApp',
           'Microsoft.Copilot',
