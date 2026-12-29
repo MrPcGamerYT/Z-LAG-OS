@@ -789,6 +789,13 @@ def validate_choice_contract() -> None:
 
     library = (EXECUTABLES / "zlag_choices.ps1").read_text(encoding="utf-8-sig")
     saved = (TASKS / "01_resetZlagCore.yml").read_text(encoding="utf-8-sig")
+    for option in ('fx-taskbar', 'fx-explorer'):
+        if option in declared or option in used:
+            fail(f'{option} is compulsory and must not be a playbook option')
+    for marker in ('FxTaskbar', 'FxExplorer'):
+        marker_lines = [line for line in saved.splitlines() if f"value: '{marker}'" in line]
+        if len(marker_lines) != 1 or 'option:' in marker_lines[0] or "data: '1'" not in marker_lines[0]:
+            fail(f'01_resetZlagCore.yml: {marker} must be unconditionally enabled')
     for marker in re.findall(r"^\s{4}(\w+)\s*=\s*@\(", library, re.M):
         if f"value: '{marker}'" not in saved:
             fail(f"01_resetZlagCore.yml: choice marker {marker} is never saved")

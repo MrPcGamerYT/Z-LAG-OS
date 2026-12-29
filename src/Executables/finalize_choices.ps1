@@ -73,7 +73,8 @@ if ($hiddenPages.Count -gt 0) {
 }
 # The dock replaces the taskbar and Start settings; added after the list above.
 $dockPolicy = Join-Path $env:ProgramFiles 'Z LAG\Dock\dock_policy.ps1'
-if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice 'FxTaskbar') -and (Test-Path -LiteralPath $dockPolicy)) { & $dockPolicy }
+# The Dock is compulsory, so its policy must not depend on an optional-choice marker.
+if ((Test-ZLagChoice 'FxInstalled') -and (Test-Path -LiteralPath $dockPolicy)) { & $dockPolicy }
 
 # ---------------- 4. Keep guard: nothing the user kept may stay disabled ----------------
 $repaired = @()
@@ -174,11 +175,9 @@ foreach ($runtime in @(@('Visual C++ 2015-2022', (Test-Path "$env:SystemRoot\Sys
     $report.Add("[$state] $($runtime[0])")
 }
 foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Z LAG File Explorer'))) {
-    if (Test-ZLagChoice $effect[0]) {
-        $state = 'CHECK'
-        if (Test-ZLagChoice 'FxInstalled') { $state = 'PASS' }
-        $report.Add("[$state] $($effect[1]) (starts automatically)")
-    }
+    $state = 'CHECK'
+    if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice $effect[0])) { $state = 'PASS' }
+    $report.Add("[$state] $($effect[1]) (compulsory)")
 }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }

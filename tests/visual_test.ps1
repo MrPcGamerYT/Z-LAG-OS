@@ -69,21 +69,17 @@ Start-Desktop
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'set_wallpaper.ps1') | Out-Null
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'apply_user_settings.ps1') | Out-Null
-# The theme runs after the user settings, exactly as in the playbook. Leave both choices off
-# to prove that the mandatory dock is not skipped and that the choices are not rewritten.
+# The theme runs after the user settings, exactly as in the playbook. Start with both
+# mandatory markers off to prove that an older optional-effects configuration is corrected.
 foreach ($marker in 'FxTaskbar', 'FxExplorer') { Set-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' $marker 0 -Type DWord }
-$choiceBefore = @{}
-foreach ($marker in 'FxTaskbar', 'FxExplorer') {
-    $choiceBefore[$marker] = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -Name $marker).$marker
-}
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $exec 'zlag_theme.ps1')
 $themeExit = $LASTEXITCODE
 if ($themeExit -ne 0) { throw "Z LAG theme/dock installer exited $themeExit" }
 foreach ($marker in 'FxTaskbar', 'FxExplorer') {
     $after = (Get-ItemProperty 'HKLM:\SOFTWARE\Z-LAG-OS' -Name $marker).$marker
-    if ($after -ne $choiceBefore[$marker]) { throw "$marker was changed by the dock installer" }
+    if ([string]$after -ne '1') { throw "$marker was not forced on" }
 }
-Write-Host "::notice title=dockChoices::FxTaskbar=$($choiceBefore['FxTaskbar']) FxExplorer=$($choiceBefore['FxExplorer']) preserved=True"
+Write-Host '::notice title=dockMandatory::FxTaskbar=1 FxExplorer=1 applied=True'
 $initialDockProcesses = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
 $initialExplorer = Get-ExplorerShimModules
 $initialExplorerModules = @($initialExplorer.Modules)

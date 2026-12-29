@@ -9,7 +9,8 @@ actions:
       command: '.\reset_zlag_core.ps1'
   - !writeStatus: {status: "Previous Z LAG runtime removed; clean visible files can now be installed."}
   # ===== SAVE THE USER'S CHOICES (after the reset wipes old markers) =====
-  # One marker per removal selected; no marker = keep. Every later step reads these.
+  # Optional removal markers: 1 = selected; no marker = keep.
+  # FxTaskbar and FxExplorer are mandatory internal markers, always set below.
   - !writeStatus: {status: 'Saving your choices'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DefenderRemoved', type: REG_DWORD, data: '1', option: 'defender-disable'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableBluetooth', type: REG_DWORD, data: '1', option: 'bluetooth-disable'}
@@ -19,8 +20,8 @@ actions:
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'RemovePrinting', type: REG_DWORD, data: '1', option: 'printing-remove'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableUpdates', type: REG_DWORD, data: '1', option: 'updates-off'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DesktopPc', type: REG_DWORD, data: '1', option: 'pc-desktop'}
-  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'FxTaskbar', type: REG_DWORD, data: '1', option: 'fx-taskbar'}
-  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'FxExplorer', type: REG_DWORD, data: '1', option: 'fx-explorer'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'FxTaskbar', type: REG_DWORD, data: '1'}
+  - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'FxExplorer', type: REG_DWORD, data: '1'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableNotifications', type: REG_DWORD, data: '1', option: 'notifications-off'}
   - !registryValue: {path: 'HKLM\SOFTWARE\Z-LAG-OS', value: 'DisableRestore', type: REG_DWORD, data: '1', option: 'restore-off'}
   - !powerShell:

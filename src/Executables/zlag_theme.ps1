@@ -1,6 +1,6 @@
 # ==============================================================================
-# Z-LAG OS - dark black appearance and Z LAG icons, plus our own Z LAG Dock (install_dock.ps1) for
-# the two effects the user can tick in the installer.
+# Z-LAG OS - dark black appearance and Z LAG icons, plus the mandatory Z LAG Dock (install_dock.ps1).
+# The Dock and File Explorer appearance are compulsory; there are no tick options for them.
 # Runs as the signed-in user, elevated, after all other tweaks.
 # ==============================================================================
 $ErrorActionPreference = 'Continue'
@@ -50,15 +50,16 @@ Set-ThemeValue "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIc
 # Shown by Windows 10 in System information; Windows 11 Settings does not show it.
 Set-ThemeValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation' 'Logo' (Join-Path $media 'logo.bmp') 'String'
 
-# ---------------- 3. Z LAG Dock (its own repository) ----------------
-& (Join-Path $PSScriptRoot 'install_dock.ps1')
-$dockStatus = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -ErrorAction SilentlyContinue).DockInstallStatus
-if ($dockStatus -ne 'OK') { exit 1 }
-
-# Apply the repository's Windows 11-style folder icon after the Explorer option.
-# This changes folder icons only; it does not change taskbar or dock behaviour.
+# ---------------- 3. Mandatory Z LAG File Explorer appearance ----------------
+# Apply the icons before downloading the Dock so a network failure cannot skip
+# this compulsory feature. This changes folder icons only, not taskbar behaviour.
 $shellIcons = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
 foreach ($index in '3', '4') {   # closed and open folder
     Set-ThemeValue $shellIcons $index (Join-Path $media 'folder.ico') 'String'
 }
+
+# ---------------- 4. Mandatory Z LAG Dock (its own repository) ----------------
+& (Join-Path $PSScriptRoot 'install_dock.ps1')
+$dockStatus = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -ErrorAction SilentlyContinue).DockInstallStatus
+if ($dockStatus -ne 'OK') { exit 1 }
 exit 0

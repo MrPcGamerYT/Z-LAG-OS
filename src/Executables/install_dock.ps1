@@ -1,6 +1,5 @@
-# Install the mandatory Z LAG Dock using its v7 per-user NSIS setup.
-# The FxTaskbar/FxExplorer markers remain user choices for other integration; they never skip
-# this installation and are deliberately not changed here.
+# Install the mandatory Z LAG Dock and its Explorer integration using the v7 per-user NSIS setup.
+# FxTaskbar/FxExplorer are internal mandatory markers, not optional installer choices.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'zlag_choices.ps1')
 
@@ -19,6 +18,10 @@ function Write-DockLog {
 
 if (-not (Test-Path -LiteralPath $ZLagKey)) {
     New-Item -LiteralPath $ZLagKey -Force | Out-Null
+}
+# Re-enable the mandatory markers when upgrading from an older optional-effects playbook.
+foreach ($marker in 'FxTaskbar', 'FxExplorer') {
+    Set-ItemProperty -LiteralPath $ZLagKey -Name $marker -Value 1 -Type DWord -Force
 }
 Set-ItemProperty -LiteralPath $ZLagKey -Name 'FxInstalled' -Value 0 -Type DWord -Force
 Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -Value 'FAILED' -Type String -Force
@@ -40,7 +43,7 @@ function Invoke-DockDownload {
 $work = Join-Path $env:TEMP ('zlag-dock-' + [guid]::NewGuid())
 $exitCode = 1
 try {
-    Write-DockLog 'Z LAG Dock is mandatory; installing it regardless of the FxTaskbar/FxExplorer choices.'
+    Write-DockLog 'Z LAG Dock and Explorer integration are mandatory; installing them now.'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
     # Resolve the stable release through GitHub, but accept only the inspected v7 line. The public
