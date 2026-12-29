@@ -44,10 +44,13 @@ function Start-Desktop {
 
 function Get-ExplorerShimModules {
     try {
-        return @(Get-Process explorer -ErrorAction SilentlyContinue |
+        $modules = @(Get-Process explorer -ErrorAction Stop |
             ForEach-Object { $_.Modules } |
             Where-Object { $_.ModuleName -like 'ZLagDockShim*' })
-    } catch { return @() }
+        return [pscustomobject]@{ Available = $true; Modules = $modules; Error = '' }
+    } catch {
+        return [pscustomobject]@{ Available = $false; Modules = @(); Error = $_.Exception.Message }
+    }
 }
 
 $build = [Environment]::OSVersion.Version.Build
@@ -82,8 +85,9 @@ foreach ($marker in 'FxTaskbar', 'FxExplorer') {
 }
 Write-Host "::notice title=dockChoices::FxTaskbar=$($choiceBefore['FxTaskbar']) FxExplorer=$($choiceBefore['FxExplorer']) preserved=True"
 $initialDockProcesses = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
-$initialExplorerModules = @(Get-ExplorerShimModules)
-Write-Host ("::notice title=dockInitial::standalone={0} explorerShim={1}" -f $initialDockProcesses.Count, $initialExplorerModules.Count)
+$initialExplorer = Get-ExplorerShimModules
+$initialExplorerModules = @($initialExplorer.Modules)
+Write-Host ("::notice title=dockInitial::standalone={0} explorerShim={1} explorerModulesAvailable={2} explorerModuleError={3}" -f $initialDockProcesses.Count, $initialExplorerModules.Count, $initialExplorer.Available, $initialExplorer.Error)
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 }
@@ -145,7 +149,8 @@ function Get-DockState {
     $standalone = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
     $dockWindows = @([ZLag.Shell]::DockWindowHandles())
     $notify = if ($dockWindows.Count -gt 0) { $dockWindows[0] } else { [IntPtr]::Zero }
-    $explorerModules = @(Get-ExplorerShimModules)
+    $explorer = Get-ExplorerShimModules
+    $explorerModules = @($explorer.Modules)
     $explorerShim = $explorerModules.Count -gt 0
     $windowPid = [uint32]0
     $hostName = ''
@@ -167,6 +172,8 @@ function Get-DockState {
         Standalone = $standalone.Count -gt 0
         NotifyWindow = ($notify -ne [IntPtr]::Zero)
         ExplorerShim = $explorerShim
+        ExplorerShimAvailable = $explorer.Available
+        ExplorerShimError = $explorer.Error
         DockWindows = $dockWindows.Count
     }
 }
@@ -219,7 +226,7 @@ $names = @()
 try { $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}').Items() | ForEach-Object Name) } catch { }
 $inPanel = $names -contains 'Z LAG Dock'
 $startupOk = ($runText -match '--autostart') -and $shimRegistered
-Write-Host "::notice title=info4::registered=$registered version=$version dir=$dir task=$task taskName=$($taskObject.TaskName) startedBySetup=$autoStarted running=$running hosted=$($dockState.Hosted) host=$($dockState.HostProcess) standalone=$($dockState.Standalone) notify=$($dockState.NotifyWindow) explorerShim=$($dockState.ExplorerShim) dockWindows=$($dockState.DockWindows) startup=$startupOk taskbarHidden=$hidden inControlPanel=$inPanel shim=$shimRegistered run=$runText"
+Write-Host "::notice title=info4::registered=$registered version=$version dir=$dir task=$task taskName=$($taskObject.TaskName) startedBySetup=$autoStarted running=$running hosted=$($dockState.Hosted) host=$($dockState.HostProcess) standalone=$($dockState.Standalone) notify=$($dockState.NotifyWindow) explorerShim=$($dockState.ExplorerShim) explorerModulesAvailable=$($dockState.ExplorerShimAvailable) explorerModuleError=$($dockState.ExplorerShimError) dockWindows=$($dockState.DockWindows) startup=$startupOk taskbarHidden=$hidden inControlPanel=$inPanel shim=$shimRegistered run=$runText"
 $ok = $registered -and $autoStarted -and $running -and $hidden -and $startupOk -and $taskOk
 # Maximized-window behaviour (Win11 and Win10): a maximized app must fill the screen
 # edge-to-edge. The dock hides on maximize, so there must be NO gap reserved for it
