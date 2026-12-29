@@ -182,6 +182,9 @@ try {
     $exitCode = 0
 } catch {
     $message = $_.Exception.Message
+    if ($message -match 'curl 6|Could not resolve|Name or service not known|No such host') {
+        $message += " Check this PC's internet connection and DNS, then rerun the playbook."
+    }
     Write-DockLog ('ERROR: ' + $message)
     Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -Value 'FAILED' -Type String -Force -ErrorAction SilentlyContinue
     Set-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallError' -Value $message -Type String -Force -ErrorAction SilentlyContinue

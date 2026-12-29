@@ -16,7 +16,7 @@ actions:
       command: '.\set_smooth_mouse.ps1'
       runas: currentUserElevated
   
-  - !powerShell: {command: 'try { Optimize-Volume -DriveLetter ($env:SystemDrive.TrimEnd(":")) -ReTrim -ErrorAction Stop | Out-Null } catch {}; exit 0'}
+  - !powerShell: {command: 'try { Optimize-Volume -DriveLetter ($env:SystemDrive.TrimEnd([char]58)) -ReTrim -ErrorAction Stop | Out-Null } catch { throw }; exit 0'}
 
   # Fixed-size pagefile (initial = maximum, clamp(RAM, 4-16 GB) on the system
   # drive). The auto-managed pagefile grows in ~100 MB chunks under RAM

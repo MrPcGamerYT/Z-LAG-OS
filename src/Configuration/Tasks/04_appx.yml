@@ -123,4 +123,4 @@ actions:
     option: 'browser-chrome'
     runas: currentUserElevated
 
-  - !writeStatus: {status: '✅ All bloatware removed successfully! GPU drivers and critical apps kept intact!'}
+  - !writeStatus: {status: 'Bloatware removal pass finished; review the setup report for failed removals.'}

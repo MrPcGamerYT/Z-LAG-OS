@@ -21,6 +21,7 @@ $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
 if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 New-ItemProperty -Path $ZlagKey -Name StoreRemoved -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
 New-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+New-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value '' -PropertyType String -Force -ErrorAction Stop | Out-Null
 Write-Output "[Z-LAG] Removing Microsoft Store..."
 
 # --- 1. AppX removal for the Store packages ---
@@ -49,7 +50,9 @@ try {
     $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
     $installed = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
 } catch {
-    Write-Error ("[Z-LAG] Cannot enumerate AppX packages: " + $_.Exception.Message)
+    $message = "Cannot enumerate AppX packages: $($_.Exception.Message)"
+    Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
+    Write-Error ("[Z-LAG] " + $message)
     exit 1
 }
 foreach ($Pkg in $StorePackages) {
@@ -57,6 +60,7 @@ foreach ($Pkg in $StorePackages) {
         try {
             Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
+            $failures.Add("Could not remove $Pkg : $($_.Exception.Message)")
             Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
         }
     }
@@ -64,6 +68,7 @@ foreach ($Pkg in $StorePackages) {
         try {
             Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
         } catch {
+            $failures.Add("Could not deprovision $Pkg : $($_.Exception.Message)")
             Write-Warning ("[Z-LAG] Deprovision failed: " + $_.Exception.Message)
         }
     }
@@ -153,9 +158,11 @@ try {
 }
 if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Warning "[Z-LAG] $_" }
+    Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value ($failures.ToArray() -join '; ') -Type String -Force -ErrorAction SilentlyContinue
     Write-Error '[Z-LAG] Removal incomplete. Review warnings, reboot and retry; shell/runtime services are intentionally preserved.'
     exit 1
 }
+Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value '' -Type String -Force -ErrorAction SilentlyContinue
 Set-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 1 -Type DWord -Force -ErrorAction Stop
 Write-Output '[Z-LAG] Selected packages removed and targeted services disabled; required Windows runtime preserved.'
 exit 0

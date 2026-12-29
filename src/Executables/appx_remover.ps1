@@ -9,6 +9,19 @@ param (
 
 $ErrorActionPreference = "SilentlyContinue"
 
+# A removal attempt is not proof of removal. Keep a durable verdict for the final report.
+$ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
+if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
+$removalFailures = @()
+New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value '' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+
+function Record-AppxFailure {
+    param([string]$Message)
+    if ($removalFailures -notcontains $Message) { $script:removalFailures += $Message }
+    Write-Output "[Z-LAG] $Message"
+}
+
 # CRITICAL: Apps to KEEP (ONLY NVIDIA, AMD, Intel, and ABSOLUTELY ESSENTIAL system apps)
 $KeepApps = @(
     # NVIDIA (fixes: "NVIDIA App not working" - the new NVIDIA App is a WinUI3
@@ -57,6 +70,25 @@ $KeepApps = @(
     # are NOT protected and WILL BE REMOVED
 )
 
+function Test-AppxProtectedName {
+    param([string]$Value)
+    foreach ($keep in $KeepApps) {
+        if ($Value -like "*$keep*") { return $true }
+    }
+    return $false
+}
+
+function Test-AppxRequestedPackage {
+    param([object]$Package, [string]$Requested)
+    $name = [string]$Package.Name
+    $family = [string]$Package.PackageFamilyName
+    $fullName = [string]$Package.PackageFullName
+    $displayName = [string]$Package.DisplayName
+    $packageName = [string]$Package.PackageName
+    return ($name -eq $Requested -or $family -eq $Requested -or $fullName -like "$Requested_*" -or
+            $displayName -eq $Requested -or $packageName -like "$Requested*")
+}
+
 # Filter out packages to keep
 $FilteredPackages = @()
 foreach ($package in $Packages) {
@@ -74,19 +106,26 @@ foreach ($package in $Packages) {
 }
 
 $baseRegistryPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore"
-$allPackages = Get-AppxPackage -AllUsers | Select-Object -Property @('PackageFullName', 'PackageFamilyName', 'PackageUserInformation', 'NonRemovable')
+$nonRemovableRequests = @()
+try {
+    $allPackages = @(Get-AppxPackage -AllUsers -ErrorAction Stop |
+        Select-Object -Property @('Name', 'PackageFullName', 'PackageFamilyName', 'PackageUserInformation', 'NonRemovable'))
+} catch {
+    Record-AppxFailure "Could not enumerate installed AppX packages: $($_.Exception.Message)"
+    $allPackages = @()
+}
 
 foreach ($package in $FilteredPackages) {
-    $filteredPackages = $allPackages | Where-Object { $_.PackageFullName -like "*$package*" }
-    
+    $matchingPackages = @($allPackages | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+
     if ($ExcludePackages.Count -gt 0) {
-        $filteredPackages = $filteredPackages | Where-Object {
+        $matchingPackages = @($matchingPackages | Where-Object {
             $fullPackageName = $_.PackageFullName
             -not ($ExcludePackages | Where-Object { $fullPackageName -like "*$_*" })
-        }
+        })
     }
 
-    foreach ($pkg in $filteredPackages) {
+    foreach ($pkg in $matchingPackages) {
         $fullPackageName = $pkg.PackageFullName
         $packageFamilyName = $pkg.PackageFamilyName
 
@@ -102,6 +141,12 @@ foreach ($package in $FilteredPackages) {
         
         if ($isProtected) { continue }
 
+        if ($pkg.NonRemovable -eq 1) {
+            $nonRemovableRequests += $package
+            Record-AppxFailure "Non-removable package left installed: $packageFamilyName"
+            continue
+        }
+
         Write-Host "Removing package: $($fullPackageName)"
 
         $deprovisionedPath = "$baseRegistryPath\Deprovisioned\$packageFamilyName"
@@ -114,11 +159,6 @@ foreach ($package in $FilteredPackages) {
             Remove-Item -Path $inboxAppsPath -Force -ErrorAction SilentlyContinue
         }
         
-        if ($pkg.NonRemovable -eq 1) {
-            Write-Host "Non-removable package detected: $packageFamilyName - skipping"
-            continue
-        }
-
         foreach ($userInfo in $pkg.PackageUserInformation) {
             $userSid = $userInfo.UserSecurityID.SID
             $endOfLifePath = "$baseRegistryPath\EndOfLife\$userSid\$fullPackageName"
@@ -126,21 +166,82 @@ foreach ($package in $FilteredPackages) {
 
             try {
                 if ($Unregister) {
-                    Remove-AppxPackage -Package $fullPackageName -User $userSid -PreserveRoamableApplicationData -ErrorAction Stop 2>$null | Out-Null
+                    Remove-AppxPackage -Package $fullPackageName -User $userSid -PreserveRoamableApplicationData -ErrorAction Stop | Out-Null
                 } else {
-                    Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop 2>$null | Out-Null
+                    Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
                 }
-            } catch { }
+            } catch {
+                Record-AppxFailure "Could not remove $fullPackageName for user $userSid: $($_.Exception.Message)"
+            }
         }
 
         try {
             if ($Unregister) {
-                Remove-AppxPackage -Package $fullPackageName -AllUsers -PreserveRoamableApplicationData -ErrorAction Stop 2>$null | Out-Null
+                Remove-AppxPackage -Package $fullPackageName -AllUsers -PreserveRoamableApplicationData -ErrorAction Stop | Out-Null
             } else {
-                Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop 2>$null | Out-Null
+                Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
             }
-        } catch { }
+        } catch {
+            Record-AppxFailure "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
+        }
     }
 }
 
-Write-Host "AppX removal completed! Protected apps (NVIDIA, AMD, Intel, essential system apps) kept intact."
+# Remove selected packages from the image provisioning store as well. This prevents
+# them being registered again for a new profile, while the protected-name check remains in force.
+try {
+    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+} catch {
+    Record-AppxFailure "Could not enumerate provisioned AppX packages: $($_.Exception.Message)"
+    $provisioned = @()
+}
+foreach ($package in $FilteredPackages) {
+    # Do not try to bypass Windows' NonRemovable safety gate through provisioning.
+    if ($nonRemovableRequests -contains $package) { continue }
+    $matches = @($provisioned | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+    foreach ($pkg in $matches) {
+        $identity = [string]$pkg.PackageFullName + ' ' + [string]$pkg.PackageName + ' ' + [string]$pkg.DisplayName
+        if (Test-AppxProtectedName $identity) {
+            Write-Output "[Z-LAG] Protected provisioned package skipped: $identity"
+            continue
+        }
+        try {
+            Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -AllUsers -ErrorAction Stop | Out-Null
+        } catch {
+            Record-AppxFailure "Could not deprovision $($pkg.DisplayName): $($_.Exception.Message)"
+        }
+    }
+}
+
+# Verify the resulting state, including packages Windows marked NonRemovable.
+try {
+    $remainingInstalled = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
+    $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+    foreach ($package in $FilteredPackages) {
+        $installedMatches = @($remainingInstalled | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+        $provisionedMatches = @($remainingProvisioned | Where-Object { Test-AppxRequestedPackage -Package $_ -Requested $package })
+        foreach ($pkg in $installedMatches) {
+            if (-not (Test-AppxProtectedName $pkg.PackageFullName)) {
+                Record-AppxFailure "Still registered after removal: $($pkg.PackageFullName)"
+            }
+        }
+        foreach ($pkg in $provisionedMatches) {
+            $identity = [string]$pkg.PackageFullName + ' ' + [string]$pkg.PackageName + ' ' + [string]$pkg.DisplayName
+            if (-not (Test-AppxProtectedName $identity)) {
+                Record-AppxFailure "Still provisioned after removal: $identity"
+            }
+        }
+    }
+} catch {
+    Record-AppxFailure "Could not verify AppX removal: $($_.Exception.Message)"
+}
+
+$complete = ($removalFailures.Count -eq 0)
+New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value ([int]$complete) -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value ($removalFailures -join '; ') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+if (-not $complete) {
+    Write-Error "[Z-LAG] AppX removal incomplete: $($removalFailures -join '; ')"
+    exit 1
+}
+Write-Output 'AppX removal verified. Protected apps (NVIDIA, AMD, Intel, essential system apps) kept intact.'
+exit 0
