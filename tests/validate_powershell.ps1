@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $failed = $false
 $files = @(Get-ChildItem (Join-Path $root 'src/Executables') -Filter '*.ps1') +
-    @(Get-ChildItem $PSScriptRoot -Filter '*.ps1')
+    @(Get-ChildItem $PSScriptRoot -Filter '*.ps1') +
+    @(Get-ChildItem (Join-Path $PSScriptRoot 'vm') -Filter '*.ps1')
 foreach ($file in $files) {
     $tokens = $null
     $errors = $null

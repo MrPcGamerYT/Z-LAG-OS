@@ -55,3 +55,10 @@ jobs:
             echo "::error::$( (tail -n 25 monitor.log; docker ps -a --format '{{.Status}}'; docker logs --tail 15 windows 2>&1) | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | tail -c 3500)"
             exit 1
           fi
+      - name: Upload VM evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-evidence-win${{ matrix.windows }}-${{ matrix.choices }}
+          path: ${{ env.VM_DIR }}/shared
+          if-no-files-found: warn

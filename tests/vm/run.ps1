@@ -69,6 +69,9 @@ if ($stage -eq 1) {
         "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount) " +
             ($mixedRealityBefore.Identities -join ' ')
     }
+    $debloatVerifier = Join-Path $home_ 'repo/tests/vm/verify_debloat.ps1'
+    & $debloatVerifier -Baseline -Results $results -RepoRoot "$home_\repo"
+    if ($LASTEXITCODE -ne 0) { Log "CHECK debloatBaseline = FAIL: verifier exit $LASTEXITCODE" }
     # Baseline: which of these errors does untouched Windows already log?
     Check 'serviceFailuresBefore' {
         $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7000, 7001, 7023, 7031, 7034; StartTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } -ErrorAction SilentlyContinue
@@ -305,7 +308,9 @@ Set-Content '$home_\behaviour.done' 1
             "FAIL: exit=$($run.ExitCode) registered=$([bool]$stillRegistration) task=$([bool]$stillTask) exe=$stillExe process=$process dockWindow=$dockWindow taskbarVisible=$taskbarVisible"
         }
     }
-    Log 'DONE'
+    & $debloatVerifier -Results $results -RepoRoot "$home_\repo" -Options $vmOptions -CaptureStartMenu
+    if ($LASTEXITCODE -ne 0) { Log "CHECK debloatVerifier = FAIL: exit $LASTEXITCODE" }
     Start-Sleep -Seconds 5
     & robocopy.exe $results \\host.lan\Data /E /R:3 /W:5 | Out-Null
+    Log 'DONE'
 }
