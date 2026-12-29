@@ -107,45 +107,154 @@ function Get-RequestRows {
 
 function Capture-StartMenu {
     $path = Join-Path $Results 'start-menu.jpg'
+    $diagnosticPath = Join-Path $Results 'start-menu-windows.log'
     $typeLoaded = $false
+    $diagnostics = @()
     try {
         if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
         Start-Sleep -Seconds 5
 
-        # shell:startmenu opens the Start Menu *folder* in Explorer; it does not
-        # open the Start Menu UI. The Windows key opens the actual shell surface
-        # in the interactive session. Keep input and foreground checks together
-        # so the screenshot cannot pass for Explorer or a standalone Search window.
+        # shell:startmenu opens Explorer's Start Menu folder, not the shell UI.
+        # Inspect actual top-level windows so a cloaked Search or Explorer window
+        # cannot be mistaken for Start merely because it has foreground focus.
         $source = @'
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
+public sealed class ZLagWindowState
+{
+    public IntPtr Handle;
+    public string Process;
+    public string Title;
+    public string ClassName;
+    public bool Visible;
+    public bool Cloaked;
+    public bool Iconic;
+}
+
 public static class ZLagStartMenu
 {
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    private static List<ZLagWindowState> enumeratedWindows;
+
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-    [DllImport("user32.dll", EntryPoint = "GetClassNameW")]
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextLength(IntPtr hWnd);
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowTextW")]
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
+
+    public static ZLagWindowState GetWindowState(IntPtr window)
+    {
+        ZLagWindowState state = new ZLagWindowState();
+        state.Handle = window;
+        state.Process = string.Empty;
+        state.Title = string.Empty;
+        state.ClassName = string.Empty;
+        state.Visible = false;
+        state.Cloaked = false;
+        state.Iconic = false;
+        if (window == IntPtr.Zero) { return state; }
+
+        uint processId = 0;
+        GetWindowThreadProcessId(window, out processId);
+        if (processId != 0)
+        {
+            try { state.Process = Process.GetProcessById((int)processId).ProcessName; }
+            catch { }
+        }
+
+        System.Text.StringBuilder className = new System.Text.StringBuilder(256);
+        GetClassName(window, className, className.Capacity);
+        state.ClassName = className.ToString();
+
+        int length = GetWindowTextLength(window);
+        if (length > 0)
+        {
+            System.Text.StringBuilder title = new System.Text.StringBuilder(length + 1);
+            GetWindowText(window, title, title.Capacity);
+            state.Title = title.ToString();
+        }
+
+        state.Visible = IsWindowVisible(window);
+        state.Iconic = IsIconic(window);
+        int cloaked = 0;
+        int result = DwmGetWindowAttribute(window, 13, out cloaked, Marshal.SizeOf(typeof(int)));
+        state.Cloaked = result == 0 && cloaked != 0;
+        return state;
+    }
+
+    private static bool OnEnumWindow(IntPtr window, IntPtr lParam)
+    {
+        enumeratedWindows.Add(GetWindowState(window));
+        return true;
+    }
+
+    public static ZLagWindowState[] GetWindows()
+    {
+        enumeratedWindows = new List<ZLagWindowState>();
+        EnumWindows(OnEnumWindow, IntPtr.Zero);
+        return enumeratedWindows.ToArray();
+    }
+
+    public static int MinimizeExplorerWindows()
+    {
+        int count = 0;
+        foreach (ZLagWindowState window in GetWindows())
+        {
+            // Do not call Shell.Application.MinimizeAll here: it can minimize
+            // the new Start window asynchronously and can block on Explorer.
+            if (window.Process == "explorer" && window.Visible && !window.Iconic &&
+                (window.ClassName == "CabinetWClass" || window.ClassName == "ExploreWClass"))
+            {
+                ShowWindow(window.Handle, 6); // SW_MINIMIZE
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static bool ActivateWindow(IntPtr window)
+    {
+        if (window == IntPtr.Zero) { return false; }
+        if (IsIconic(window)) { ShowWindow(window, 9); } // SW_RESTORE
+        BringWindowToTop(window);
+        return SetForegroundWindow(window);
+    }
 
     public static void Dismiss()
     {
@@ -155,7 +264,19 @@ public static class ZLagStartMenu
         keybd_event(0x1B, 0, keyUp, UIntPtr.Zero);   // Escape up
     }
 
-    public static void OpenStart()
+    public static void OpenStartWithControlEscape()
+    {
+        const uint keyUp = 0x0002;
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);       // Ctrl down
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x1B, 0, 0, UIntPtr.Zero);       // Escape down
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x1B, 0, keyUp, UIntPtr.Zero);   // Escape up
+        System.Threading.Thread.Sleep(75);
+        keybd_event(0x11, 0, keyUp, UIntPtr.Zero);   // Ctrl up
+    }
+
+    public static void OpenStartWithWindowsKey()
     {
         const uint extended = 0x0001;
         const uint keyUp = 0x0002;
@@ -163,111 +284,171 @@ public static class ZLagStartMenu
         System.Threading.Thread.Sleep(100);
         keybd_event(0x5B, 0, extended | keyUp, UIntPtr.Zero);           // Left Windows key up
     }
-
-    public static string GetForegroundClassName()
-    {
-        IntPtr window = GetForegroundWindow();
-        if (window == IntPtr.Zero) { return string.Empty; }
-        System.Text.StringBuilder text = new System.Text.StringBuilder(256);
-        GetClassName(window, text, text.Capacity);
-        return text.ToString();
-    }
-
-    public static bool IsForegroundWindowVisible()
-    {
-        return IsWindowVisible(GetForegroundWindow());
-    }
-
-    public static bool IsForegroundWindowCloaked()
-    {
-        int value = 0;
-        int result = DwmGetWindowAttribute(GetForegroundWindow(), 13, out value, Marshal.SizeOf(typeof(int)));
-        return result == 0 && value != 0;
-    }
-
-    public static string GetForegroundWindowTitle()
-    {
-        IntPtr window = GetForegroundWindow();
-        if (window == IntPtr.Zero) { return string.Empty; }
-        int length = GetWindowTextLength(window);
-        if (length <= 0) { return string.Empty; }
-        System.Text.StringBuilder text = new System.Text.StringBuilder(length + 1);
-        GetWindowText(window, text, text.Capacity);
-        return text.ToString();
-    }
-
-    public static string GetForegroundProcessName()
-    {
-        IntPtr window = GetForegroundWindow();
-        if (window == IntPtr.Zero) { return string.Empty; }
-        uint processId = 0;
-        GetWindowThreadProcessId(window, out processId);
-        if (processId == 0) { return string.Empty; }
-        try
-        {
-            return Process.GetProcessById((int)processId).ProcessName;
-        }
-        catch
-        {
-            return string.Empty;
-        }
-    }
 }
 '@
         Add-Type -TypeDefinition $source
         $typeLoaded = $true
 
+        $uiaAvailable = $false
+        $uiaError = 'not loaded'
+        try {
+            Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+            $uiaAvailable = $true
+            $uiaError = ''
+        } catch { $uiaError = $_.Exception.Message }
+
         function Get-StartMenuWindowState {
-            [pscustomobject]@{
-                Process = [ZLagStartMenu]::GetForegroundProcessName()
-                Title = [ZLagStartMenu]::GetForegroundWindowTitle()
-                ClassName = [ZLagStartMenu]::GetForegroundClassName()
-                Visible = [ZLagStartMenu]::IsForegroundWindowVisible()
-                Cloaked = [ZLagStartMenu]::IsForegroundWindowCloaked()
-            }
+            return [ZLagStartMenu]::GetWindowState([ZLagStartMenu]::GetForegroundWindow())
         }
+
+        function Get-StartMenuMarkers {
+            param([IntPtr]$Handle)
+            if (-not $uiaAvailable -or $Handle -eq [IntPtr]::Zero) { return @() }
+            try {
+                $element = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+                if ($null -eq $element) { return @() }
+                $elements = @($element)
+                $descendants = $element.FindAll(
+                    [System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.Condition]::TrueCondition)
+                if ($null -ne $descendants) { $elements += @($descendants) }
+                $markers = @()
+                foreach ($item in $elements) {
+                    if ($null -eq $item) { continue }
+                    try {
+                        $id = [string]$item.Current.AutomationId
+                        $name = [string]$item.Current.Name
+                        foreach ($marker in @('AllAppsGrid', 'StartMenuPinnedList', 'PinnedList', 'AppsList', 'TopLevelRoot', 'Start')) {
+                            if ($id -eq $marker -or $name -eq $marker) { $markers += $marker }
+                        }
+                    } catch { }
+                }
+                return @($markers | Select-Object -Unique)
+            } catch { return @() }
+        }
+
+        function Get-StartMenuMarkersForWindow {
+            param([object]$Window)
+            if (@('StartMenuExperienceHost', 'SearchHost', 'SearchApp') -notcontains $Window.Process) {
+                return @()
+            }
+            return @(Get-StartMenuMarkers -Handle $Window.Handle)
+        }
+
         function Test-StartMenuWindow {
-            param([object]$State)
+            param([object]$State, [object[]]$Markers)
+            $shellProcess = @('StartMenuExperienceHost', 'SearchHost', 'SearchApp') -contains $State.Process
+            if (-not $shellProcess) { return $false }
+            $visible = $State.Visible -and -not $State.Cloaked -and -not $State.Iconic
+            if (-not $visible) { return $false }
             $shellClass = @('Windows.UI.Core.CoreWindow', 'SimpleWindow', 'DV2ControlHost') -contains $State.ClassName
-            $visible = $State.Visible -and -not $State.Cloaked
-            $hostWindow = $State.Process -eq 'StartMenuExperienceHost' -and $shellClass -and $visible
-            # Some Windows 11 builds host Start's All apps view in SearchHost.
-            # Require the Start window title and shell class; a standalone
-            # Search window (or a cloaked Search window over Explorer) fails.
+            $structural = ($Markers -contains 'AllAppsGrid') -or
+                ($Markers -contains 'StartMenuPinnedList') -or
+                (($Markers -contains 'PinnedList') -and
+                    (($Markers -contains 'AppsList') -or ($Markers -contains 'TopLevelRoot'))) -or
+                (($Markers -contains 'AppsList') -and ($Markers -contains 'TopLevelRoot'))
+            $hostWindow = $State.Process -eq 'StartMenuExperienceHost' -and ($shellClass -or $structural)
+            $titleFallback = ($State.Process -eq 'SearchHost' -or $State.Process -eq 'SearchApp') -and
+                $State.ClassName -eq 'Windows.UI.Core.CoreWindow' -and $State.Title -eq 'Start'
             $searchWindow = ($State.Process -eq 'SearchHost' -or $State.Process -eq 'SearchApp') -and
-                $State.ClassName -eq 'Windows.UI.Core.CoreWindow' -and $visible -and $State.Title -eq 'Start'
+                ($titleFallback -or $structural)
             return ($hostWindow -or $searchWindow)
         }
 
-        # The visual test leaves an Explorer C:\Windows window open. Dismiss
-        # any existing shell overlay and minimize that window before sending
-        # input, otherwise a cloaked Search window can look like a capture of
-        # the underlying Explorer folder.
-        [ZLagStartMenu]::Dismiss()
-        try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { }
-        Start-Sleep -Seconds 1
-        [ZLagStartMenu]::Dismiss()
-        Start-Sleep -Seconds 1
-        $state = Get-StartMenuWindowState
-        $startVisible = Test-StartMenuWindow $state
-        if (-not $startVisible) { [ZLagStartMenu]::OpenStart() }
-
-        # Wait for a visible, uncloaked Start window. The title fallback is
-        # only for Search-owned Start UI; Explorer and ordinary Search fail.
-        for ($attempt = 0; $attempt -lt 40; $attempt++) {
-            $state = Get-StartMenuWindowState
-            $startVisible = Test-StartMenuWindow $state
-            if ($startVisible) { break }
-            Start-Sleep -Milliseconds 500
+        function Find-StartMenuWindow {
+            $foreground = Get-StartMenuWindowState
+            $foregroundMarkers = @()
+            if (@('StartMenuExperienceHost', 'SearchHost', 'SearchApp') -contains $foreground.Process) {
+                $foregroundMarkers = @(Get-StartMenuMarkers -Handle $foreground.Handle)
+            }
+            if (Test-StartMenuWindow -State $foreground -Markers $foregroundMarkers) {
+                return [pscustomobject]@{ State = $foreground; Markers = $foregroundMarkers }
+            }
+            foreach ($window in [ZLagStartMenu]::GetWindows()) {
+                if (-not $window.Visible -or $window.Cloaked -or $window.Iconic) { continue }
+                if (@('StartMenuExperienceHost', 'SearchHost', 'SearchApp') -notcontains $window.Process) { continue }
+                $markers = @(Get-StartMenuMarkers -Handle $window.Handle)
+                if (Test-StartMenuWindow -State $window -Markers $markers) {
+                    return [pscustomobject]@{ State = $window; Markers = $markers }
+                }
+            }
+            return $null
         }
-        # Do not capture an animation or a window that changed focus during
-        # the screenshot. Re-read the identity after the render delay.
-        Start-Sleep -Milliseconds 750
+
+        function Get-WindowDiagnostics {
+            param([string]$Label, [object[]]$Windows)
+            $lines = @()
+            foreach ($window in $Windows) {
+                $markers = @()
+                if (@('StartMenuExperienceHost', 'SearchHost', 'SearchApp') -contains $window.Process) {
+                    $markers = @(Get-StartMenuMarkers -Handle $window.Handle)
+                }
+                $lines += ("{0} handle={1} process={2} class={3} title={4} visible={5} cloaked={6} iconic={7} markers={8}" -f
+                    $Label, $window.Handle, $window.Process, $window.ClassName, $window.Title,
+                    $window.Visible, $window.Cloaked, $window.Iconic, ($markers -join ','))
+            }
+            return $lines
+        }
+
+        # Minimize only Explorer document windows. The old Shell.Application
+        # MinimizeAll call could hang or asynchronously minimize Start itself.
+        [ZLagStartMenu]::Dismiss()
+        [ZLagStartMenu]::MinimizeExplorerWindows() | Out-Null
+        Start-Sleep -Seconds 1
+        [ZLagStartMenu]::Dismiss()
+        Start-Sleep -Seconds 1
+
+        $candidate = Find-StartMenuWindow
+        if ($null -eq $candidate) {
+            [ZLagStartMenu]::OpenStartWithControlEscape()
+            for ($attempt = 0; $attempt -lt 12 -and $null -eq $candidate; $attempt++) {
+                Start-Sleep -Milliseconds 500
+                $candidate = Find-StartMenuWindow
+            }
+        }
+        if ($null -eq $candidate) {
+            [ZLagStartMenu]::OpenStartWithWindowsKey()
+            for ($attempt = 0; $attempt -lt 24 -and $null -eq $candidate; $attempt++) {
+                Start-Sleep -Milliseconds 500
+                $candidate = Find-StartMenuWindow
+            }
+        }
+
+        # Activate a valid background Start window, then require it to remain
+        # the foreground, visible, uncloaked, and non-minimized window.
+        $startVisible = $false
         $state = Get-StartMenuWindowState
-        $startVisible = Test-StartMenuWindow $state
-        $foreground = $state.Process
-        $foregroundTitle = $state.Title
-        $hostRunning = [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue)
+        $candidateHandle = [IntPtr]::Zero
+        $candidateMarkers = @()
+        for ($activation = 0; $activation -lt 3 -and -not $startVisible; $activation++) {
+            if ($null -eq $candidate) { break }
+            $candidateHandle = $candidate.State.Handle
+            $candidateMarkers = @($candidate.Markers)
+            [ZLagStartMenu]::ActivateWindow($candidateHandle) | Out-Null
+            Start-Sleep -Milliseconds 500
+            $state = Get-StartMenuWindowState
+            $stateMarkers = @(Get-StartMenuMarkersForWindow -Window $state)
+            $startVisible = (Test-StartMenuWindow -State $state -Markers $stateMarkers) -and
+                ([ZLagStartMenu]::GetForegroundWindow() -eq $candidateHandle)
+            if (-not $startVisible) { $candidate = Find-StartMenuWindow }
+        }
+
+        $allWindows = [ZLagStartMenu]::GetWindows()
+        $diagnostics += @(Get-WindowDiagnostics -Label 'final' -Windows $allWindows)
+        $diagnostics += "UIAutomationAvailable=$uiaAvailable UIAutomationError=$uiaError"
+        $diagnostics | Set-Content -LiteralPath $diagnosticPath -Encoding UTF8
+
+        # Do not capture an animation or a window that changed focus during
+        # the render delay. Re-read identity after the screenshot as well.
+        Start-Sleep -Milliseconds 750
+        $stateBefore = Get-StartMenuWindowState
+        $markersBefore = @(Get-StartMenuMarkersForWindow -Window $stateBefore)
+        $visibleBefore = (Test-StartMenuWindow -State $stateBefore -Markers $markersBefore) -and
+            ($candidateHandle -ne [IntPtr]::Zero) -and
+            ([ZLagStartMenu]::GetForegroundWindow() -eq $candidateHandle)
+        $hostRunning = [bool](Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue) -or
+            [bool](Get-Process SearchHost -ErrorAction SilentlyContinue) -or
+            [bool](Get-Process SearchApp -ErrorAction SilentlyContinue)
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
         $bitmap = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -279,12 +460,17 @@ public static class ZLagStartMenu
             $graphics.Dispose()
             $bitmap.Dispose()
         }
+        $state = Get-StartMenuWindowState
+        $stateMarkers = @(Get-StartMenuMarkersForWindow -Window $state)
+        $startVisible = (Test-StartMenuWindow -State $state -Markers $stateMarkers) -and
+            ($candidateHandle -ne [IntPtr]::Zero) -and
+            ([ZLagStartMenu]::GetForegroundWindow() -eq $candidateHandle)
         $length = if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path).Length } else { 0 }
-        $windowEvidence = "class=$($state.ClassName) visible=$($state.Visible) cloaked=$($state.Cloaked) title=$foregroundTitle"
-        if ($hostRunning -and $startVisible -and $length -gt 1000) {
-            return "CAPTURED: $path bytes=$length host=$hostRunning foreground=$foreground $windowEvidence"
+        $windowEvidence = "handle=$($state.Handle) process=$($state.Process) class=$($state.ClassName) title=$($state.Title) visible=$($state.Visible) cloaked=$($state.Cloaked) iconic=$($state.Iconic) markers=$($stateMarkers -join ',')"
+        if ($hostRunning -and $visibleBefore -and $startVisible -and $length -gt 1000) {
+            return "CAPTURED: $path bytes=$length host=$hostRunning $windowEvidence"
         }
-        return "FAIL: Start menu was not visible and uncloaked (host=$hostRunning foreground=$foreground $windowEvidence bytes=$length)"
+        return "FAIL: Start menu was not visible, uncloaked, and foreground (host=$hostRunning beforeVisible=$visibleBefore $windowEvidence bytes=$length; diagnostics=$diagnosticPath)"
     } catch {
         return "FAIL: $($_.Exception.Message)"
     } finally {
@@ -298,6 +484,7 @@ public static class ZLagStartMenu
         Start-Sleep -Seconds 2
     }
 }
+
 
 try {
     New-Item -ItemType Directory -Path $Results -Force | Out-Null
