@@ -88,16 +88,6 @@ $initialDockProcesses = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
 $initialExplorer = Get-ExplorerShimModules
 $initialExplorerModules = @($initialExplorer.Modules)
 Write-Host ("::notice title=dockInitial::standalone={0} explorerShim={1} explorerModulesAvailable={2} explorerModuleError={3}" -f $initialDockProcesses.Count, $initialExplorerModules.Count, $initialExplorer.Available, $initialExplorer.Error)
-# Probe the registered shim after closing the standalone processes and restarting the shell.
-Stop-Process -Name ZLagDock -Force -ErrorAction SilentlyContinue
-Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 3
-Start-Process explorer.exe
-Start-Sleep -Seconds 20
-$probeDockProcesses = @(Get-Process ZLagDock -ErrorAction SilentlyContinue)
-$probeExplorer = Get-ExplorerShimModules
-$probeExplorerModules = @($probeExplorer.Modules)
-Write-Host ("::notice title=dockShellProbe::standalone={0} explorerShim={1} explorerModulesAvailable={2} explorerModuleError={3}" -f $probeDockProcesses.Count, $probeExplorerModules.Count, $probeExplorer.Available, $probeExplorer.Error)
 Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 }
