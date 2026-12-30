@@ -3,7 +3,7 @@
 [![License: Use Only](https://img.shields.io/badge/License-Proprietary%20%2F%20Use--Only-red.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d7.svg)](https://www.microsoft.com/windows)
 [![Framework: AME Wizard](https://img.shields.io/badge/Framework-AME%20Wizard-orange.svg)](https://ameliorated.io/)
-[![Version: 6.4](https://img.shields.io/badge/Version-6.4-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
+[![Version: 6.5](https://img.shields.io/badge/Version-6.5-success.svg)](https://github.com/MrPcGamerYT/Z-LAG-OS/releases)
 [![Build: Stable](https://img.shields.io/badge/Build-Stable-brightgreen.svg)]()
 
 > **Maximum FPS. Zero Lag. No Bloat.** A performance-first AME Wizard playbook engineered for competitive gaming, Android emulators (BlueStacks / MSI App Player / LDPlayer), and low-end hardware — universal for **Windows 10 and Windows 11**.
@@ -106,8 +106,9 @@ Reboot and compare frame-time percentiles under the same workload. See
   some need a reboot. TCP settings do not optimize UDP or guarantee lower ping.
 - Edge/WebView2 removal remains aggressive. Apps using WebView2 for UI/login may
   crash or hang until the runtime is reinstalled. AppX repair cannot fix this.
-- Store removal can break apps requiring Store licensing, Xbox services or
-  Microsoft-account sign-in. Demand-start account services may still run on demand.
+- Store removal can break apps requiring Store licensing or Microsoft-account
+  sign-in. Demand-start account services may still run on demand. Removing Xbox
+  explicitly can also break games that depend on Xbox/XBL services.
 - A restore point does not back up personal files or guarantee reversal of package
   removal. Back up data and test on a disposable Windows VM first.
 - Local OneDrive documents, event logs and the Recycle Bin are preserved by the
@@ -126,7 +127,8 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 | Bluetooth | Keep | Services, devices, Send To entry, settings page |
 | Wi-Fi | Keep | Adapters, services, settings page (Ethernet users only) |
 | Microsoft Store | Keep | **The Store only** |
-| Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. **Gaming Services and Xbox are always kept** |
+| Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. Xbox/Xbox-related services are controlled by the separate option below; generic gaming services stay preserved |
+| Xbox and Xbox-related services | Keep | Removes the listed Xbox AppX packages and stops/disables Xbox/XBL-related services. Generic gaming services and other Microsoft apps are unaffected |
 | Printing and scanning | Keep | Spooler and scan services, Print menu entries, Print to PDF, settings page |
 | Windows Update | On | Update services, policies, hosts, tasks, settings page |
 | Notifications | Keep | All popups, the notification history and the notification service |
@@ -134,7 +136,7 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 
 **Compulsory features:** Z LAG Dock and the Z LAG File Explorer appearance are always installed/applied. They are not optional tick boxes in the setup wizard.
 
-**Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V, WSL and Gaming Services.
+**Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V and WSL. Generic gaming services are always preserved. Xbox and Xbox-related services are preserved by default; only the separate **Remove Xbox** choice releases them.
 
 After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with PASS, or CHECK if it needs a restart or a look.
 
@@ -251,7 +253,8 @@ See [Setup Options](#-setup-options).
 - **Font cache** — kept (killing it causes shell-wide text-rendering stutter)
 - **Memory compression** — kept ON (prevents pagefile hitching on 8/16 GB systems)
 - **Networking core** — TCP/IP, DHCP, DNS cache, firewall; Wi-Fi/Bluetooth kept unless you opt out
-- **Your software and Gaming Services** — startup entries, installed Office, Hyper-V, WSL, Xbox and Gaming Services
+- **Your software** — startup entries, installed Office, Hyper-V and WSL
+- **Xbox and Xbox-related services (default)** — kept unless you explicitly choose **Remove Xbox**; that option removes the listed Xbox packages and disables Xbox/XBL services. Generic gaming services and Windows account/login services stay protected
 - **Boot-critical services** — anything with Start ≤ 1 is never touched; the OS always boots cleanly
 - **Visual C++ 2015-2022 (x86/x64), DirectX June 2010, .NET Desktop Runtime 10** — downloaded from Microsoft, signature-checked and installed; .NET Framework is kept
 
@@ -286,6 +289,15 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 ---
 
 ## 📜 Changelog
+
+<details>
+<summary><b>v6.5 — Xbox removal is opt-in</summary>
+
+- Xbox apps and Xbox-related services are kept by default; `ms-remove` no longer targets them. Generic gaming services remain preserved.
+- New **Xbox and Xbox-related services** setup page with default **Keep** and explicit **Remove Xbox** choice.
+- The opt-in pass removes the listed Xbox packages, stops and disables Xbox/XBL services, and reports remaining packages or services as CHECK.
+- Store-only removal, GPU/vendor packages, account/AppX runtime, Office, Hyper-V and WSL protections are unchanged.
+</details>
 
 <details>
 <summary><b>v6.4 — Compulsory Z LAG Dock and File Explorer</summary>
@@ -323,7 +335,7 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 
 - New separate options: Microsoft apps and services, printing, Windows Update on/off, notifications, System Restore, PC rename
 - Desktop or laptop question; both run at maximum performance
-- "Remove Store" now removes the Store only; Gaming Services and Xbox are never removed
+- "Remove Store" was scoped to the Store only; Xbox/XBL services later gained a separate opt-in removal option
 - Debloat passes and the boot watchdog check your choices before disabling a service
 - Removing Defender also removes the Windows Security app entry and the right-click scan entry
 - Startup programs are no longer wiped; your software and graphics drivers are left alone
@@ -353,7 +365,7 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 - Timer-resolution diagnostic in the Gaming Core; reversible kernel profile with verified values, first-run snapshot and rollback
 - **GPU-aware HAGS** (`set_gpu_scheduling.ps1`): requests HAGS using `HwSchMode=2` for recognized modern GPUs; unknown/legacy adapters retain their current preference. Driver support and performance gains require testing on the target hardware.
 - **Fixed-size pagefile** (`set_pagefile.ps1`): clamp(RAM, 4–16 GB) on the actual system drive, with free-space/user-fixed guards, verification and rollback on failure. A fixed cap can exhaust commit under heavy workloads; use Windows system-managed sizing when needed. It does not guarantee fewer frame-time spikes or sufficient crash-dump space.
-- **GameXc (Gaming Services)** added to the Win11 service floor — last auto-start Xbox-stack service now removed from the idle footprint (Xbox Live sign-in for PC titles still works via the on-demand XblAuthManager/XboxGipSvc services)
+- **GameXc (Gaming Services)** was added to the Win11 service floor in this release; generic gaming services remain outside the Xbox-only removal option
 
 **Version metadata synced** (README badge/footer now match the playbook).
 </details>
@@ -505,4 +517,4 @@ Written permission from the copyright owner (**MR.PC GAMER / Z-LAG Community**) 
 **⭐ Star this repo if you got an FPS boost!**
 
 ---
-*Z LAG OS v6.4 — Zero Lag, Max Performance. Built for gamers, by gamers.*
+*Z LAG OS v6.5 — Zero Lag, Max Performance. Built for gamers, by gamers.*

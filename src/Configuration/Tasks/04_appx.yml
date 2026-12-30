@@ -4,9 +4,9 @@ privilege: TrustedInstaller
 actions:
 
   - !writeStatus: {status: "Removing Appx Packages - Keeping GPU drivers and critical system apps"}
-  # Microsoft apps are removed ONLY when the user chose ms-remove. The Store has
-  # its own option. Gaming Services / Xbox packages, installed Office and
-  # third-party apps are never in this list.
+  # Microsoft apps are removed ONLY when the user chose ms-remove. The Store and
+  # Xbox/Xbox-related services have their own options. Generic gaming services,
+  # installed Office and third-party apps are never in this list.
   - !writeStatus: {status: 'Removing Microsoft apps', option: 'ms-remove'}
   - !powerShell:
       option: 'ms-remove'
@@ -73,7 +73,19 @@ actions:
           'Microsoft.MicrosoftJournal',
           'Microsoft.M365Companions',
           'Microsoft.Windows.Ai.Copilot.Provider',
-          'Microsoft.WindowsNotepad',
+          'Microsoft.WindowsNotepad'
+        )
+
+  # Xbox removal is a separate, explicit choice. It uses the same two-pass
+  # removal and final inventory verification, with separate markers.
+  - !writeStatus: {status: 'Removing Xbox apps and disabling Xbox-related services', option: 'xbox-remove'}
+  - !powerShell:
+      option: 'xbox-remove'
+      wait: true
+      exeDir: true
+      runas: system
+      command: |
+        .\appx_remover.ps1 -RemoveXbox -Packages @(
           'Microsoft.XboxGameCallableUI',
           'Microsoft.Xbox.TCUI',
           'Microsoft.XboxApp',
@@ -82,6 +94,7 @@ actions:
           'Microsoft.XboxIdentityProvider',
           'Microsoft.XboxSpeechToTextOverlay'
         )
+
   # Clear AppX caches
   - !writeStatus: {status: 'Clearing AppX caches'}
   - !appx: {operation: clearCache, name: '*MicrosoftWindows.Client.CBS*'}

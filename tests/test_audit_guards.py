@@ -36,6 +36,7 @@ class AuditGuardTests(unittest.TestCase):
         validation.validate_windows_compatibility()
         validation.validate_kernel_profile()
         validation.validate_choice_contract()
+        validation.validate_xbox_option_contract()
 
     def test_reversed_hags_value(self):
         self.assert_rejected('set_gpu_scheduling.ps1', "-Name 'HwSchMode' -Value 2", "-Name 'HwSchMode' -Value 1")
@@ -63,6 +64,41 @@ class AuditGuardTests(unittest.TestCase):
 
     def test_store_removal_stays_store_only(self):
         self.assert_rejected('RemoveStoreServices.ps1', "'Microsoft.WindowsStore',", "'Microsoft.WindowsStore', 'Microsoft.GamingApp',", validation.validate_store_removal_contract)
+
+    def test_xbox_removal_cannot_become_default(self):
+        self.assert_rejected('playbook.conf', 'DefaultOption="xbox-keep"', 'DefaultOption="xbox-remove"', validation.validate_xbox_option_contract)
+
+    def test_xbox_choice_guard_cannot_be_removed(self):
+        self.assert_rejected(
+            'appx_remover.ps1',
+            "if ($RemoveXbox -and -not (Test-ZLagChoice 'RemoveXbox'))",
+            'if ($false)',
+            validation.validate_xbox_option_contract,
+        )
+
+    def test_xbox_packages_cannot_return_to_ms_remove(self):
+        self.assert_rejected(
+            '04_appx.yml',
+            "          'Microsoft.WindowsNotepad'",
+            "          'Microsoft.WindowsNotepad',\n          'Microsoft.XboxApp'",
+            validation.validate_xbox_option_contract,
+        )
+
+    def test_generic_gaming_package_cannot_be_added_to_xbox_removal(self):
+        self.assert_rejected(
+            '04_appx.yml',
+            "          'Microsoft.XboxApp',",
+            "          'Microsoft.XboxApp',\n          'Microsoft.GamingServices',",
+            validation.validate_xbox_option_contract,
+        )
+
+    def test_generic_gaming_service_cannot_be_released(self):
+        self.assert_rejected(
+            'zlag_choices.ps1',
+            "RemoveXbox           = @('XblAuthManager'",
+            "RemoveXbox           = @('GamingServices', 'XblAuthManager'",
+            validation.validate_xbox_option_contract,
+        )
 
     def test_release_mutates_tag(self):
         self.assert_rejected('build-release.yml', 'set -euo pipefail', 'set -euo pipefail\n          git push origin :refs/tags/example')

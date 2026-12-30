@@ -47,7 +47,9 @@ undo the taskbar gate.
 - Newer Windows can change undocumented taskbar/Start behavior. Conservative
   skipping is preferable to corrupting layout state to force a cosmetic tweak.
 - AppX repair remains part of the playbook. App compatibility still depends on
-  frameworks, licensing, account services, Gaming Services and WebView2.
+  frameworks, licensing, account services, Gaming Services and WebView2. Generic
+  gaming services and Windows account/login services stay protected; only Xbox/XBL
+  components are removable through the explicit `xbox-remove` option.
 
 ## Validation
 

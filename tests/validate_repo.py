@@ -446,6 +446,69 @@ def validate_appx_safety() -> None:
             fail(f"04_appx.yml: {package} must not be removed by the base pass")
 
 
+def validate_xbox_option_contract() -> None:
+    """Xbox/XBL removal is opt-in; generic gaming and Windows login services stay protected."""
+    conf = (SRC / 'playbook.conf').read_text(encoding='utf-8-sig')
+    if 'DefaultOption="xbox-keep"' not in conf or '<Name>xbox-remove</Name>' not in conf:
+        fail('Xbox option must default to xbox-keep and declare xbox-remove')
+
+    task = (TASKS / '04_appx.yml').read_text(encoding='utf-8-sig')
+    marker = '  # Xbox removal is a separate, explicit choice.'
+    if marker not in task:
+        fail('04_appx.yml: dedicated Xbox removal action is missing')
+    ms_part, xbox_part = task.split(marker, 1)
+    packages = (
+        'Microsoft.XboxGameCallableUI', 'Microsoft.Xbox.TCUI', 'Microsoft.XboxApp',
+        'Microsoft.XboxGameOverlay', 'Microsoft.XboxGamingOverlay',
+        'Microsoft.XboxIdentityProvider', 'Microsoft.XboxSpeechToTextOverlay',
+    )
+    for package in packages:
+        pattern = rf"^\s*'{re.escape(package)}'"
+        if re.search(pattern, ms_part, re.M):
+            fail(f'04_appx.yml: {package} must not be removed by ms-remove')
+        if not re.search(pattern, xbox_part, re.M):
+            fail(f'04_appx.yml: {package} is missing from the xbox-remove action')
+    for package in ('Microsoft.GamingServices', 'Microsoft.GamingApp'):
+        if re.search(rf"^\s*'{re.escape(package)}'", task, re.M):
+            fail(f'04_appx.yml: generic gaming package {package} must never be requested for removal')
+    if xbox_part.count("option: 'xbox-remove'") < 2 or '-RemoveXbox -Packages @(' not in xbox_part:
+        fail('04_appx.yml: Xbox action must be option-gated and use -RemoveXbox')
+
+    library = (EXECUTABLES / 'zlag_choices.ps1').read_text(encoding='utf-8-sig')
+    mapping = re.search(r'RemoveXbox\s*=\s*@\((.*?)\)', library, re.S)
+    if not mapping:
+        fail('zlag_choices.ps1: RemoveXbox service ownership is missing')
+    owned = set(re.findall(r"'([^']+)'", mapping.group(1)))
+    expected = {'XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc'}
+    generic_gaming = {'GamingServices', 'GamingServicesNet', 'GameInputSvc'}
+    if generic_gaming.intersection(owned):
+        fail('zlag_choices.ps1: generic gaming services must not be owned by RemoveXbox')
+    if not expected.issubset(owned):
+        fail(f'zlag_choices.ps1: RemoveXbox is missing services: {sorted(expected - owned)}')
+    always = re.search(r'\$ZLagAlwaysKeptServices\s*=\s*@\((.*?)\)', library, re.S)
+    always_names = set(re.findall(r"'([^']+)'", always.group(1))) if always else set()
+    if not generic_gaming.issubset(always_names):
+        fail('zlag_choices.ps1: generic gaming services must remain unconditionally kept')
+    if expected.intersection(always_names):
+        fail('zlag_choices.ps1: Xbox/XBL services must not be unconditionally kept')
+    windows_login = {'wlidsvc', 'TokenBroker'}
+    if not windows_login.issubset(always_names) or windows_login.intersection(owned):
+        fail('zlag_choices.ps1: Windows account/login services must remain protected')
+
+    saved = (TASKS / '01_resetZlagCore.yml').read_text(encoding='utf-8-sig')
+    if not re.search(r"value: 'RemoveXbox'.*option: 'xbox-remove'", saved):
+        fail('01_resetZlagCore.yml: RemoveXbox choice is not saved')
+    remover = (EXECUTABLES / 'appx_remover.ps1').read_text(encoding='utf-8-sig')
+    for token in ('[switch]$RemoveXbox', "Test-ZLagChoice 'RemoveXbox'",
+                  'XboxRemovalComplete', 'XboxRemovalFailures', 'Stop-Service'):
+        if token not in remover:
+            fail(f'appx_remover.ps1: Xbox opt-in/removal guard missing: {token}')
+    final = (EXECUTABLES / 'finalize_choices.ps1').read_text(encoding='utf-8-sig')
+    for token in ('XboxRemovalComplete', 'XboxRemovalFailures', "'RemoveXbox'"):
+        if token not in final:
+            fail(f'finalize_choices.ps1: Xbox result reporting missing: {token}')
+
+
 def validate_context_menu_contract() -> None:
     """Every context action must be wired end to end: tools -> menu -> reset."""
     tools = (EXECUTABLES / "zlag_context_tools.ps1").read_text(encoding="utf-8-sig")
@@ -658,7 +721,8 @@ def validate_failure_reporting() -> None:
     appx = (EXECUTABLES / 'appx_remover.ps1').read_text(encoding='utf-8-sig')
     for token in ('Record-AppxFailure', 'Non-removable package left installed',
                   'Still registered after removal', 'Still provisioned after removal',
-                  'AppxRemovalComplete', 'AppxRemovalFailures', 'if (-not $complete)'):
+                  'AppxRemovalComplete', 'AppxRemovalFailures', 'XboxRemovalComplete',
+                  'XboxRemovalFailures', 'if (-not $complete)'):
         if token not in appx:
             fail(f'appx_remover.ps1: failure/verification guard missing: {token}')
     if re.search(r'catch\s*\{\s*\}', appx):
@@ -666,6 +730,7 @@ def validate_failure_reporting() -> None:
 
     final = (EXECUTABLES / 'finalize_choices.ps1').read_text(encoding='utf-8-sig')
     for token in ('AppxRemovalComplete', 'AppxRemovalFailures', 'StoreRemovalComplete',
+                  'XboxRemovalComplete', 'XboxRemovalFailures',
                   'Microsoft.StorePurchaseApp', 'Microsoft.Services.Store.Engagement',
                   'DockInstallError'):
         if token not in final:
@@ -852,8 +917,13 @@ def validate_choice_contract() -> None:
         for line in services.splitlines():
             if f"name: '{name}'" in line and f"option: '{option}'" not in line:
                 fail(f"10_services.yml: {name} must only be disabled with {option}")
-    if re.search(r"name: '(Xbl|Xbox|GamingServices|InstallService|wlidsvc)", services):
-        fail("10_services.yml: Gaming Services dependencies must never be disabled")
+    for line in services.splitlines():
+        if re.search(r"name: '(GamingServices|GamingServicesNet|GameInputSvc)", line):
+            fail("10_services.yml: generic gaming services must never be disabled")
+        elif re.search(r"name: '(Xbl|Xbox)", line) and "option: 'xbox-remove'" not in line:
+            fail("10_services.yml: Xbox/XBL services require xbox-remove")
+        elif re.search(r"name: '(InstallService|wlidsvc|TokenBroker)", line):
+            fail("10_services.yml: InstallService and account/login services must never be disabled")
 
     for task, option in (("05_RemoveStoreServices", "store-disable"), ("07_defenderAggressive", "defender-disable"),
                          ("08_RemoveBluetooth", "bluetooth-disable"), ("09_RemoveWiFi", "wifi-disable"),
@@ -866,9 +936,12 @@ def validate_choice_contract() -> None:
         text = _code_only((EXECUTABLES / name).read_text(encoding="utf-8-sig"))
         if "zlag_choices.ps1" not in text or "Test-ZLagServiceProtected" not in text:
             fail(f"{name}: must respect the user's choices before touching services")
-        for token in ("XblAuthManager", "XboxGipSvc", "GameXc", "ClickToRunSvc", "WslService"):
+        # Xbox/XBL names may occur only in choice-owned target lists; the
+        # Test-ZLagServiceProtected check above is their gate. Generic gaming
+        # services and other user software/runtime components stay protected.
+        for token in ("GamingServices", "GamingServicesNet", "GameInputSvc", "ClickToRunSvc", "WslService"):
             if token in text:
-                fail(f"{name}: {token} is preserved (gaming / user software)")
+                fail(f"{name}: {token} is preserved (user software)")
 
     if not re.search(r"!task: \{path: 'Tasks\\\\20_edgeRemoval\.yml'\}", main):
         fail("main.yml: Edge removal must always run")
@@ -927,6 +1000,7 @@ def main() -> int:
     validate_defender_option_gating()
     validate_gpu_app_protection()
     validate_choice_contract()
+    validate_xbox_option_contract()
     validate_marker_key_preserved()
     yaml_note = f"{yaml_count} YAML files parsed; " if yaml_count else ""
     print(

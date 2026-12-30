@@ -96,8 +96,8 @@ $BootChain = @(
     @{ Name = "camsvc";          Mode = "demand" }
 )
 
-# Account services stay on demand (the Windows default): Gaming Services and
-# sideloaded apps sign in through them, whatever the Store choice was.
+# Account services stay on demand (the Windows default): sideloaded apps and any
+# retained Gaming Services sign in through them, whatever the Store/Xbox choices were.
 $BootChain += @(
     @{ Name = "wlidsvc";     Mode = "demand" },
     @{ Name = "TokenBroker"; Mode = "demand" }

@@ -23,6 +23,7 @@ $ZLagFeatureServices = [ordered]@{
     RemoveMsServices     = @('OneSyncSvc', 'UserDataSvc', 'UnistoreSvc', 'PimIndexMaintenanceSvc', 'MessagingService',
                              'CloudBackupRestoreSvc', 'MapsBroker', 'PhoneSvc', 'WalletService', 'lfsvc',
                              'CaptureService', 'NPSMSvc', 'UdkUserSvc', 'cbdhsvc', 'wisvc')
+    RemoveXbox           = @('XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc')
     StoreRemoved         = @('PushToInstall')
     # Marker 1 = desktop. A laptop keeps fingerprint, camera and sensor services.
     DesktopPc            = @('WbioSrvc', 'FrameServer', 'FrameServerMonitor', 'SensorService',
@@ -34,11 +35,13 @@ $ZLagFeatureServices = [ordered]@{
 }
 
 # Never disabled by any debloat pass, whatever the user picked:
-#   gaming services, app delivery, and services that the user's own software needs
-#   (Office click-to-run, Hyper-V, WSL, Docker, Android emulators).
+#   generic gaming services, app delivery, and services that the user's own
+#   software needs (Office click-to-run, Hyper-V, WSL, Docker, Android emulators).
+# GamingServices, GamingServicesNet and GameInputSvc stay preserved in every mode.
+# Only Xbox/XBL services are owned by RemoveXbox and released by xbox-remove.
 $ZLagAlwaysKeptServices = @(
-    'GamingServices', 'GamingServicesNet', 'GameInputSvc', 'XblAuthManager', 'XblGameSave',
-    'XboxNetApiSvc', 'XboxGipSvc', 'InstallService', 'DoSvc', 'BITS', 'wlidsvc', 'TokenBroker',
+    'GamingServices', 'GamingServicesNet', 'GameInputSvc',
+    'InstallService', 'DoSvc', 'BITS', 'wlidsvc', 'TokenBroker',
     'ClickToRunSvc', 'vmcompute', 'vmms', 'HvHost', 'hns', 'LxssManager', 'WslService',
     'LxssManagerUser', 'P9RdrService'
 )
