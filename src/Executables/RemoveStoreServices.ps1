@@ -84,7 +84,7 @@ for ($pass = 1; $pass -le 2; $pass++) {
         $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
         $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
     } catch {
-        $message = "Cannot enumerate AppX packages on pass $pass: $($_.Exception.Message)"
+        $message = "Cannot enumerate AppX packages on pass ${pass}: $($_.Exception.Message)"
         if ($pass -eq 2) {
             Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
             Write-Error ("[Z-LAG] " + $message)
