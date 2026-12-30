@@ -1,9 +1,9 @@
 # ==============================================================================
 # Z-LAG OS - Microsoft Store removal (the Store ONLY)
 # Runs only when the user picks "Remove Microsoft Store".
-# Other Microsoft apps and services have their own option (ms-remove). Gaming
-# Services, account sign-in, InstallService and the Windows AppX runtime are
-# kept so games, winget and sideloaded apps keep working.
+# Other Microsoft apps and services have their own option (ms-remove). Xbox/Gaming
+# Services have a separate xbox-remove option. This Store-only path never removes
+# them; account sign-in, InstallService and the Windows AppX runtime stay intact.
 # ==============================================================================
 
 $ErrorActionPreference = "Continue"

@@ -29,9 +29,13 @@ foreach ($selected in $ZLagFeatureServices.Keys) {
     }
 }
 
-# Everything chosen: gaming and user-software services stay protected.
+# Everything chosen: only RemoveXbox releases gaming/Xbox services. All
+# unrelated user-software and runtime services remain protected.
 $script:chosen = @($ZLagFeatureServices.Keys)
-foreach ($name in @('GamingServices', 'XblAuthManager', 'InstallService', 'ClickToRunSvc', 'WslService', 'vmms')) {
+foreach ($name in $ZLagFeatureServices['RemoveXbox']) {
+    Assert-True (-not (Test-ZLagServiceProtected -Name $name)) "$name must be removable when RemoveXbox is selected"
+}
+foreach ($name in @('InstallService', 'ClickToRunSvc', 'WslService', 'vmms')) {
     Assert-True (Test-ZLagServiceProtected -Name $name) "$name must always be preserved"
 }
 Assert-True (-not (Test-ZLagServiceProtected -Name 'PrintWorkflowUserSvc_4a1f2')) 'Per-user instances must follow their feature'

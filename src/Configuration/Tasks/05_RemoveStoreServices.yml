@@ -1,5 +1,5 @@
 title: Removing Microsoft Store
-description: Removes the Store packages and its push installer only. Other Microsoft apps follow the ms-remove option; Gaming Services and the Windows AppX runtime are kept.
+description: Removes the Store packages and its push installer only. Other Microsoft apps follow ms-remove; Xbox/Gaming Services follow xbox-remove; the Windows AppX runtime is kept.
 actions:
   - !writeStatus: {status: "Removing Microsoft Store..."}
   - !powerShell:

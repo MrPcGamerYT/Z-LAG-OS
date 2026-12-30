@@ -4,9 +4,19 @@ param (
     [Parameter(Mandatory = $false)]
     [string[]]$ExcludePackages = @(),
     [Parameter(Mandatory = $false)]
-    [switch]$Unregister = $false
+    [switch]$Unregister = $false,
+    [Parameter(Mandatory = $false)]
+    [switch]$RemoveXbox = $false
 )
 
+$ErrorActionPreference = "SilentlyContinue"
+
+# The task is option-gated too; this guard also protects direct invocation.
+. (Join-Path $PSScriptRoot 'zlag_choices.ps1')
+if ($RemoveXbox -and -not (Test-ZLagChoice 'RemoveXbox')) {
+    Write-Output '[Z-LAG] Xbox removal skipped: xbox-remove was not selected.'
+    exit 0
+}
 $ErrorActionPreference = "SilentlyContinue"
 
 # A removal attempt is not proof of removal. Keep a durable verdict for the final report.
@@ -14,8 +24,13 @@ $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
 if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 $removalFailures = @()
 $removalErrors = @()
-New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
-New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value '' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+if ($RemoveXbox) {
+    New-ItemProperty -Path $ZlagKey -Name 'XboxRemovalComplete' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+    New-ItemProperty -Path $ZlagKey -Name 'XboxRemovalFailures' -Value '' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+} else {
+    New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+    New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value '' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+}
 
 function Record-AppxFailure {
     param([string]$Message)
@@ -63,7 +78,7 @@ $KeepApps = @(
     'Microsoft.WindowsAppRuntime',      # Windows App SDK runtime (WinUI3 apps)
     'Microsoft.WindowsAppSDK',
     'Microsoft.DesktopAppInstaller',    # App Installer / winget
-    'Microsoft.GamingServices',         # never removed, whatever was picked
+    'Microsoft.GamingServices',         # protected except in explicit -RemoveXbox mode
     'Microsoft.SecHealthUI',            # Windows Security UI
     'Microsoft.Windows.SecHealthUI',
     'Microsoft.AAD.BrokerPlugin',       # sign-in broker (apps hang without it)
@@ -75,15 +90,20 @@ $KeepApps = @(
     'MicrosoftWindows.Client.Core',
     'Microsoft.Windows.CapturePicker',
     'Microsoft.Windows.PinningConfirmationDialog'
-    # NOTE: Microsoft.WindowsStore, Microsoft.WindowsCalculator, Microsoft.Windows.Photos, 
-    # Microsoft.Xbox*, Microsoft.GamingApp, Microsoft.YourPhone, Microsoft.SkypeApp, 
-    # Microsoft.Bing*, Microsoft.Zune*, Clipchamp, Disney, Spotify, Netflix, Teams, Copilot
-    # are NOT protected and WILL BE REMOVED
+    # NOTE: Microsoft.WindowsStore, Microsoft.WindowsCalculator, Microsoft.Windows.Photos,
+    # Microsoft.YourPhone, Microsoft.SkypeApp, Microsoft.Bing*, Microsoft.Zune*, Clipchamp,
+    # Disney, Spotify, Netflix, Teams and Copilot are NOT protected and WILL BE REMOVED.
+    # Xbox/Gaming packages are protected in normal mode and requested only in -RemoveXbox mode.
 )
 
 function Test-AppxProtectedName {
     param([string]$Value)
+    # Normal Microsoft-app removal must never take the Xbox/Gaming stack with it.
+    # In explicit Xbox mode, skip only the GamingServices keep entry; all GPU,
+    # runtime, shell and other essential protections still apply.
+    if (-not $RemoveXbox -and $Value -match '(?i)microsoft\.(xbox|gamingapp|gamingservices)') { return $true }
     foreach ($keep in $KeepApps) {
+        if ($RemoveXbox -and $keep -eq 'Microsoft.GamingServices' -and $Value -like '*Microsoft.GamingServices*') { continue }
         if ($Value -like "*$keep*") { return $true }
     }
     return $false
@@ -132,18 +152,13 @@ function Get-AppxRemovalCandidates {
     return $matches
 }
 
-# Filter out packages to keep
+# Filter out packages to keep. Use the same mode-aware guard as package and
+# provisioned-package checks so normal ms-remove cannot remove Xbox packages.
 $FilteredPackages = @()
 foreach ($package in $Packages) {
-    $shouldKeep = $false
-    foreach ($keep in $KeepApps) {
-        if ($package -like "*$keep*") {
-            $shouldKeep = $true
-            Write-Host "Skipping protected app: $package"
-            break
-        }
-    }
-    if (-not $shouldKeep) {
+    if (Test-AppxProtectedName -Value $package) {
+        Write-Host "Skipping protected app: $package"
+    } else {
         $FilteredPackages += $package
     }
 }
@@ -170,17 +185,13 @@ for ($pass = 1; $pass -le 2; $pass++) {
             $fullPackageName = $pkg.PackageFullName
             $packageFamilyName = $pkg.PackageFamilyName
 
-            # Double-check we're not removing critical apps
-            $isProtected = $false
-            foreach ($keep in $KeepApps) {
-                if ($fullPackageName -like "*$keep*" -or $packageFamilyName -like "*$keep*") {
-                    $isProtected = $true
-                    Write-Host "Protected package skipped: $fullPackageName"
-                    break
-                }
+            # Double-check we're not removing critical apps. The combined identity
+            # preserves the old substring checks and the Xbox mode exception.
+            $identity = [string]$fullPackageName + ' ' + [string]$packageFamilyName
+            if (Test-AppxProtectedName -Value $identity) {
+                Write-Host "Protected package skipped: $fullPackageName"
+                continue
             }
-
-            if ($isProtected) { continue }
 
             if ($pkg.NonRemovable -eq 1) {
                 $nonRemovableRequests += $package
@@ -244,6 +255,46 @@ for ($pass = 1; $pass -le 2; $pass++) {
     }
 }
 
+# Xbox mode also owns the gaming/Xbox service families. Stop and disable exact
+# service names and per-user instances; do not touch account, AppX runtime, GPU,
+# Office, Hyper-V, WSL or other protected services.
+if ($RemoveXbox) {
+    $xboxServices = @('GamingServices', 'GamingServicesNet', 'GameInputSvc',
+        'XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc')
+    $serviceRoot = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+    foreach ($service in $xboxServices) {
+        try {
+            $matchingKeys = @(Get-ChildItem -Path $serviceRoot -ErrorAction Stop |
+                Where-Object { $_.PSChildName -eq $service -or $_.PSChildName -like ($service + '_*') })
+        } catch {
+            Record-AppxFailure "Could not enumerate Xbox services: $($_.Exception.Message)"
+            continue
+        }
+        foreach ($key in $matchingKeys) {
+            $name = $key.PSChildName
+            # Package servicing may already have removed the registration.
+            if (-not (Test-Path -LiteralPath $key.PSPath)) { continue }
+            try {
+                New-ItemProperty -Path $key.PSPath -Name 'Start' -Value 4 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+                & sc.exe config $name start= disabled 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) { Record-AppxFailure "Could not configure Xbox service ${name}: sc.exe exit $LASTEXITCODE" }
+                $serviceInstance = Get-Service -Name $name -ErrorAction SilentlyContinue
+                if ($serviceInstance) { Stop-Service -Name $name -Force -ErrorAction Stop }
+            } catch {
+                Record-AppxFailure "Could not disable Xbox service ${name}: $($_.Exception.Message)"
+            }
+            $start = (Get-ItemProperty -LiteralPath $key.PSPath -Name 'Start' -ErrorAction SilentlyContinue).Start
+            if ($null -eq $start -or [int]$start -ne 4) {
+                Record-AppxFailure "Xbox service startup is not disabled: $name"
+            }
+            $running = Get-Service -Name $name -ErrorAction SilentlyContinue
+            if ($running -and $running.Status -ne 'Stopped') {
+                Record-AppxFailure "Xbox service is still running: $name ($($running.Status))"
+            }
+        }
+    }
+}
+
 # Verify the resulting state, including packages Windows marked NonRemovable.
 try {
     $remainingInstalled = @(Get-AppxInventory)
@@ -272,11 +323,20 @@ try {
 }
 
 $complete = ($removalFailures.Count -eq 0)
-New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value ([int]$complete) -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
-New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value ($removalFailures -join '; ') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+if ($RemoveXbox) {
+    New-ItemProperty -Path $ZlagKey -Name 'XboxRemovalComplete' -Value ([int]$complete) -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+    New-ItemProperty -Path $ZlagKey -Name 'XboxRemovalFailures' -Value ($removalFailures -join '; ') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+} else {
+    New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalComplete' -Value ([int]$complete) -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+    New-ItemProperty -Path $ZlagKey -Name 'AppxRemovalFailures' -Value ($removalFailures -join '; ') -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+}
 if (-not $complete) {
     Write-Error "[Z-LAG] AppX removal incomplete: $($removalFailures -join '; ')"
     exit 1
 }
-Write-Output 'AppX removal verified. Protected apps (NVIDIA, AMD, Intel, essential system apps) kept intact.'
+if ($RemoveXbox) {
+    Write-Output 'Xbox removal verified. Xbox packages removed and gaming services disabled; other protected apps kept intact.'
+} else {
+    Write-Output 'AppX removal verified. Protected apps (NVIDIA, AMD, Intel, essential system apps) kept intact.'
+}
 exit 0

@@ -185,6 +185,15 @@ if (Test-ZLagChoice 'RemoveMsServices') {
     $appxFailures = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'AppxRemovalFailures' -ErrorAction SilentlyContinue).AppxRemovalFailures
     if ($appxFailures) { $report.Add('        AppX: ' + $appxFailures) }
 }
+Add-ZLagResult 'Xbox and Gaming Services' 'RemoveXbox' {
+    $xboxState = Get-ItemProperty -LiteralPath $ZLagKey -Name 'XboxRemovalComplete' -ErrorAction SilentlyContinue
+    $servicesOff = Test-ZLagServicesDisabled $ZLagFeatureServices['RemoveXbox']
+    return ($servicesOff -and $xboxState -and [int]$xboxState.XboxRemovalComplete -eq 1)
+}
+if (Test-ZLagChoice 'RemoveXbox') {
+    $xboxFailures = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'XboxRemovalFailures' -ErrorAction SilentlyContinue).XboxRemovalFailures
+    if ($xboxFailures) { $report.Add('        Xbox: ' + $xboxFailures) }
+}
 Add-ZLagResult 'Printing' 'RemovePrinting' {
     $servicesOff = Test-ZLagServicesDisabled @('Spooler', 'PrintNotify')
     return ($servicesOff -and $optionalFeatureFailures.Count -eq 0)
@@ -222,7 +231,7 @@ Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisable
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }
 
 $report.Add('')
-$report.Add('Always preserved: graphics drivers, your installed software, startup apps and Gaming Services.')
+$report.Add('Always preserved: graphics drivers, your installed software and startup apps. Xbox/Gaming Services follow the Xbox option.')
 if ($repaired.Count -gt 0) { $report.Add('Re-enabled because you kept the feature: ' + ($repaired -join ', ')) }
 
 $dataDir = Join-Path $env:ProgramData 'Z-LAG-OS'
