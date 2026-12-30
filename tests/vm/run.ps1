@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $home_ = 'C:\zlagvm'
 $results = Join-Path $home_ 'results'
+$debloatVerifier = Join-Path $home_ 'repo/tests/vm/verify_debloat.ps1'
 
 function Log([string]$Text) {
     Add-Content (Join-Path $results 'progress.log') ('{0:HH:mm:ss}  {1}' -f (Get-Date), $Text)
@@ -12,6 +13,18 @@ function Log([string]$Text) {
 function Check([string]$Name, [scriptblock]$Test) {
     try { $value = & $Test } catch { $value = "ERROR: $_" }
     Log ('CHECK {0} = {1}' -f $Name, (($value | Out-String).Trim() -replace '\r?\n', '; '))
+}
+function Get-MixedRealityInventory {
+    $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -Name '*MixedReality.Portal*' -ErrorAction SilentlyContinue)
+    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+        Where-Object { $_.PackageName -like '*MixedReality.Portal*' })
+    $identities = @($installed | ForEach-Object { $_.PackageFullName }) +
+        @($provisioned | ForEach-Object { $_.PackageName })
+    [pscustomobject]@{
+        InstalledCount = $installed.Count
+        ProvisionedCount = $provisioned.Count
+        Identities = $identities
+    }
 }
 function Register-Logon([string]$Name, [string]$Script, [string]$Level, [switch]$AtLogon) {
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $Script"
@@ -46,6 +59,19 @@ function Snapshot([string]$Label) {
 if ($stage -eq 1) {
     Start-Sleep -Seconds 90
     Snapshot 'before'
+    # Save the actual package identities before the playbook changes the image.
+    # This makes a later absence check meaningful instead of passing on an app
+    # that was never installed in the VM.
+    $mixedRealityBefore = Get-MixedRealityInventory
+    Set-Content (Join-Path $results 'mixed-reality-before.txt') (
+        "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount)"
+    )
+    Check 'mixedRealityBefore' {
+        "installed=$($mixedRealityBefore.InstalledCount) provisioned=$($mixedRealityBefore.ProvisionedCount) " +
+            ($mixedRealityBefore.Identities -join ' ')
+    }
+    & $debloatVerifier -Baseline -Results $results -RepoRoot "$home_\repo"
+    if ($LASTEXITCODE -ne 0) { Log "CHECK debloatBaseline = FAIL: verifier exit $LASTEXITCODE" }
     # Baseline: which of these errors does untouched Windows already log?
     Check 'serviceFailuresBefore' {
         $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7000, 7001, 7023, 7031, 7034; StartTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } -ErrorAction SilentlyContinue
@@ -101,6 +127,25 @@ if ($stage -eq 2) {
     # notification choice. The remove VM uses notifications-off; keep uses
     # notifications-keep in the workflow matrix.
     $vmOptions = @((Get-Content "$home_\options.txt" -Raw).Trim() -split '\s+')
+    $msRemove = $vmOptions -contains 'ms-remove'
+    $mixedRealityAfter = Get-MixedRealityInventory
+    $mixedRealityBeforeText = ''
+    $mixedRealityBeforeFile = Join-Path $results 'mixed-reality-before.txt'
+    if (Test-Path -LiteralPath $mixedRealityBeforeFile) {
+        $mixedRealityBeforeText = Get-Content -LiteralPath $mixedRealityBeforeFile -Raw
+    }
+    Check 'mixedRealityRemoval' {
+        if (-not $msRemove) { 'SKIPPED: ms-remove not selected' }
+        elseif ($mixedRealityAfter.InstalledCount -gt 0 -or $mixedRealityAfter.ProvisionedCount -gt 0) {
+            'FAIL: ' + ($mixedRealityAfter.Identities -join '; ')
+        }
+        elseif ($mixedRealityBeforeText -notmatch 'installed=[1-9]|provisioned=[1-9]') {
+            'SKIPPED: no Mixed Reality package in the before inventory'
+        }
+        else {
+            'PASS: installed=0 provisioned=0; before=' + $mixedRealityBeforeText.Trim()
+        }
+    }
     $defenderRemoved = $vmOptions -contains 'defender-disable'
     $securityNotificationPolicies = @(
         @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications'; Removed = '1'; Suppressed = '1' },
@@ -263,7 +308,42 @@ Set-Content '$home_\behaviour.done' 1
             "FAIL: exit=$($run.ExitCode) registered=$([bool]$stillRegistration) task=$([bool]$stillTask) exe=$stillExe process=$process dockWindow=$dockWindow taskbarVisible=$taskbarVisible"
         }
     }
-    Log 'DONE'
+    & $debloatVerifier -Results $results -RepoRoot "$home_\repo" -Options $vmOptions
+    if ($LASTEXITCODE -ne 0) { Log "CHECK debloatVerifier = FAIL: exit $LASTEXITCODE" }
+
+    # Start input and foreground inspection must use the same limited interactive
+    # context as visual_test.ps1. An elevated scheduled task can have its Start
+    # keystrokes blocked by the shell, even though its inventory checks need admin.
+    $captureWrapper = Join-Path $home_ 'capture-start-menu.ps1'
+    $captureExit = Join-Path $home_ 'capture.exit'
+    $captureDone = Join-Path $home_ 'capture.done'
+    Remove-Item $captureExit, $captureDone -Force -ErrorAction SilentlyContinue
+    Set-Content $captureWrapper @"
+`$code = 1
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$debloatVerifier' -CaptureOnly -Results '$results' -RepoRoot '$home_\repo' *> '$results\capture.log'
+    `$code = `$LASTEXITCODE
+} catch { `$code = 1 }
+Set-Content '$captureExit' `$code
+Set-Content '$captureDone' 1
+"@
+    $captureStarted = $false
+    try {
+        Register-Logon 'ZLagStartCapture' $captureWrapper 'Limited'
+        Start-ScheduledTask -TaskName 'ZLagStartCapture'
+        $captureStarted = $true
+    } catch { Log "CHECK debloatVerifier = FAIL: $($_.Exception.Message)" }
+    if ($captureStarted) {
+        for ($i = 0; $i -lt 120 -and -not (Test-Path $captureDone); $i++) { Start-Sleep -Seconds 10 }
+    }
+    Log "Start capture finished: $(Test-Path $captureDone)"
+    if (Test-Path $captureExit) {
+        $captureExitCode = [int](Get-Content $captureExit -Raw)
+        if ($captureExitCode -ne 0) { Log "CHECK debloatVerifier = FAIL: capture exit $captureExitCode" }
+    } else {
+        Log 'CHECK debloatVerifier = FAIL: capture task did not finish'
+    }
     Start-Sleep -Seconds 5
     & robocopy.exe $results \\host.lan\Data /E /R:3 /W:5 | Out-Null
+    Log 'DONE'
 }

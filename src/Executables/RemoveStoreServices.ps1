@@ -7,10 +7,12 @@
 # ==============================================================================
 
 $ErrorActionPreference = "Continue"
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$isAdmin = ([Security.Principal.WindowsPrincipal]$currentIdentity).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
-if (-not $isAdmin) {
+$isSystem = ($currentIdentity.Name -eq 'NT AUTHORITY\SYSTEM')
+if (-not $isAdmin -and -not $isSystem) {
     Write-Error '[Z-LAG] Administrator or SYSTEM privileges are required.'
     exit 1
 }
@@ -21,6 +23,7 @@ $ZlagKey = 'HKLM:\SOFTWARE\Z-LAG-OS'
 if (-not (Test-Path -LiteralPath $ZlagKey)) { New-Item -Path $ZlagKey -Force | Out-Null }
 New-ItemProperty -Path $ZlagKey -Name StoreRemoved -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
 New-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+New-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value '' -PropertyType String -Force -ErrorAction Stop | Out-Null
 Write-Output "[Z-LAG] Removing Microsoft Store..."
 
 # --- 1. AppX removal for the Store packages ---
@@ -39,32 +42,73 @@ function Test-ZLagProtectedVendor {
     return ($hay -match 'nvidia|amd|advanced micro devices|intel')
 }
 
+function Test-StorePackageRequest {
+    param([object]$Pkg, [string]$Request)
+    $values = @(
+        [string]$Pkg.Name,
+        [string]$Pkg.PackageFullName,
+        [string]$Pkg.PackageFamilyName,
+        [string]$Pkg.DisplayName,
+        [string]$Pkg.PackageName
+    )
+    foreach ($value in $values) {
+        if ($value -eq $Request -or $value -like "${Request}_*") { return $true }
+    }
+    return $false
+}
+
+function Test-StoreBundle {
+    param([object]$Pkg)
+    return ([string]$Pkg.IsBundle -eq 'True' -or [string]$Pkg.PackageType -eq 'Bundle')
+}
+
+function Get-StoreRemovalCandidates {
+    param([object[]]$Packages, [string]$Request)
+    $matches = @($Packages | Where-Object {
+        (Test-StorePackageRequest -Pkg $_ -Request $Request) -and -not (Test-ZLagProtectedVendor -Pkg $_)
+    })
+    $bundles = @($matches | Where-Object { Test-StoreBundle -Pkg $_ })
+    if ($bundles.Count -gt 0) { return $bundles }
+    return $matches
+}
+
 # AppX deployment must be available while removing registered/provisioned apps.
 foreach ($name in @('AppXSvc', 'ClipSVC', 'StateRepository')) {
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
         & sc.exe config $name start= demand | Out-Null
     }
 }
-try {
-    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-    $installed = @(Get-AppxPackage -AllUsers -ErrorAction Stop)
-} catch {
-    Write-Error ("[Z-LAG] Cannot enumerate AppX packages: " + $_.Exception.Message)
-    exit 1
-}
-foreach ($Pkg in $StorePackages) {
-    $installed | Where-Object { $_.Name -eq $Pkg -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
-        try {
-            Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
+for ($pass = 1; $pass -le 2; $pass++) {
+    Write-Output "[Z-LAG] Store package removal pass $pass of 2"
+    try {
+        $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+        $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
+    } catch {
+        $message = "Cannot enumerate AppX packages on pass ${pass}: $($_.Exception.Message)"
+        if ($pass -eq 2) {
+            Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
+            Write-Error ("[Z-LAG] " + $message)
+            exit 1
         }
+        Write-Warning "[Z-LAG] $message; retrying with a fresh inventory"
+        continue
     }
-    $provisioned | Where-Object { $_.DisplayName -eq $Pkg -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
-        try {
-            Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            Write-Warning ("[Z-LAG] Deprovision failed: " + $_.Exception.Message)
+    foreach ($Pkg in $StorePackages) {
+        Get-StoreRemovalCandidates -Packages $installed -Request $Pkg | ForEach-Object {
+            try {
+                Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
+            } catch {
+                $failures.Add("Could not remove $Pkg : $($_.Exception.Message)")
+                Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
+            }
+        }
+        $provisioned | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
+            try {
+                Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
+            } catch {
+                $failures.Add("Could not deprovision $Pkg : $($_.Exception.Message)")
+                Write-Warning ("[Z-LAG] Deprovision failed: " + $_.Exception.Message)
+            }
         }
     }
 }
@@ -137,10 +181,27 @@ try {
 }
 
 # Verify actual state, not just whether the removal commands were invoked.
+$remaining = @()
+$remainingProvisioned = @()
 try {
-    $remaining = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $_.Name -in $StorePackages })
-    $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
-        Where-Object { $_.DisplayName -in $StorePackages })
+    $installedAfter = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
+    $provisionedAfter = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+    $remaining = @($installedAfter | Where-Object {
+        $package = $_
+        $match = $false
+        foreach ($request in $StorePackages) {
+            if (Test-StorePackageRequest -Pkg $package -Request $request) { $match = $true; break }
+        }
+        $match -and -not (Test-ZLagProtectedVendor -Pkg $package)
+    })
+    $remainingProvisioned = @($provisionedAfter | Where-Object {
+        $package = $_
+        $match = $false
+        foreach ($request in $StorePackages) {
+            if (Test-StorePackageRequest -Pkg $package -Request $request) { $match = $true; break }
+        }
+        $match -and -not (Test-ZLagProtectedVendor -Pkg $package)
+    })
     foreach ($package in $remaining) { $failures.Add("Still registered: $($package.PackageFullName)") }
     foreach ($package in $remainingProvisioned) { $failures.Add("Still provisioned: $($package.PackageName)") }
     foreach ($Svc in $StoreServices) {
@@ -151,11 +212,26 @@ try {
 } catch {
     $failures.Add("Verification failed: $($_.Exception.Message)")
 }
+
+# A failed command can be transient when another removal already cleared the
+# package. The fresh inventory above is authoritative: retain command errors
+# only while a requested package remains, and always retain service or
+# verification failures. This prevents a false nonzero completion marker.
+$allFailures = $failures.ToArray()
+$failures = New-Object 'System.Collections.Generic.List[string]'
+foreach ($failure in $allFailures) {
+    $packageAttempt = ($failure -like 'Could not remove*' -or $failure -like 'Could not deprovision*')
+    if (-not $packageAttempt -or $remaining.Count -gt 0 -or $remainingProvisioned.Count -gt 0) {
+        $failures.Add($failure)
+    }
+}
 if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Warning "[Z-LAG] $_" }
+    Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value ($failures.ToArray() -join '; ') -Type String -Force -ErrorAction SilentlyContinue
     Write-Error '[Z-LAG] Removal incomplete. Review warnings, reboot and retry; shell/runtime services are intentionally preserved.'
     exit 1
 }
+Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value '' -Type String -Force -ErrorAction SilentlyContinue
 Set-ItemProperty -Path $ZlagKey -Name StoreRemovalComplete -Value 1 -Type DWord -Force -ErrorAction Stop
 Write-Output '[Z-LAG] Selected packages removed and targeted services disabled; required Windows runtime preserved.'
 exit 0

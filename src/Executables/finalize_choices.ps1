@@ -13,6 +13,7 @@ function Set-ZLagValue {
 
 $classes = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes'
 $hiddenPages = @()
+$optionalFeatureFailures = @()
 
 # ---------------- 1. Windows Security / Defender removal ----------------
 $defenderClsid = '{09A47860-11B0-4DA5-AFA5-26D86198A780}'
@@ -39,7 +40,12 @@ if (Test-ZLagChoice 'DefenderRemoved') {
 # ---------------- 2. Printing removal ----------------
 if (Test-ZLagChoice 'RemovePrinting') {
     foreach ($feature in @('Printing-PrintToPDFServices-Features', 'Printing-XPSServices-Features')) {
-        Disable-WindowsOptionalFeature -Online -FeatureName $feature -NoRestart -ErrorAction SilentlyContinue | Out-Null
+        try {
+            Disable-WindowsOptionalFeature -Online -FeatureName $feature -NoRestart -ErrorAction Stop | Out-Null
+        } catch {
+            $optionalFeatureFailures += "${feature}: $($_.Exception.Message)"
+            Write-Output "[Z-LAG] Could not disable ${feature}: $($_.Exception.Message)"
+        }
     }
     # Hide every Print / Print To verb (LegacyDisable is reversible).
     $targets = @(Get-ChildItem -LiteralPath $classes -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
@@ -73,7 +79,8 @@ if ($hiddenPages.Count -gt 0) {
 }
 # The dock replaces the taskbar and Start settings; added after the list above.
 $dockPolicy = Join-Path $env:ProgramFiles 'Z LAG\Dock\dock_policy.ps1'
-if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice 'FxTaskbar') -and (Test-Path -LiteralPath $dockPolicy)) { & $dockPolicy }
+# The Dock is compulsory, so its policy must not depend on an optional-choice marker.
+if ((Test-ZLagChoice 'FxInstalled') -and (Test-Path -LiteralPath $dockPolicy)) { & $dockPolicy }
 
 # ---------------- 4. Keep guard: nothing the user kept may stay disabled ----------------
 $repaired = @()
@@ -102,7 +109,7 @@ if (Test-ZLagChoice 'DisableUpdates') {
 # ---------------- 5. Verify and report ----------------
 $report = New-Object 'System.Collections.Generic.List[string]'
 $report.Add('Z LAG OS - Setup Report  (' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ')')
-$report.Add('PASS = your choice is in effect.  CHECK = restart, then look at this item.')
+$report.Add('PASS = check passed.  CHECK = not verified; see the details below.')
 $report.Add('')
 
 function Test-ZLagServicesDisabled {
@@ -152,9 +159,39 @@ if ((Test-ZLagChoice 'DefenderRemoved') -and -not $defenderOff) {
 }
 Add-ZLagResult 'Bluetooth' 'DisableBluetooth' { Test-ZLagServicesDisabled @('bthserv') }
 Add-ZLagResult 'Wi-Fi' 'DisableWifi' { Test-ZLagServicesDisabled @('WlanSvc') }
-Add-ZLagResult 'Microsoft Store' 'StoreRemoved' { -not (Get-AppxPackage -AllUsers -Name 'Microsoft.WindowsStore' -ErrorAction SilentlyContinue) }
-Add-ZLagResult 'Microsoft apps and services' 'RemoveMsServices' { Test-ZLagServicesDisabled @('OneSyncSvc', 'MapsBroker', 'PhoneSvc') }
-Add-ZLagResult 'Printing' 'RemovePrinting' { Test-ZLagServicesDisabled @('Spooler', 'PrintNotify') }
+Add-ZLagResult 'Microsoft Store' 'StoreRemoved' {
+    try {
+        $state = Get-ItemProperty -LiteralPath $ZLagKey -Name 'StoreRemovalComplete' -ErrorAction SilentlyContinue
+        $storePackages = @('Microsoft.WindowsStore', 'Microsoft.StorePurchaseApp', 'Microsoft.Services.Store.Engagement')
+        $remaining = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop | Where-Object { $_.Name -in $storePackages })
+        $remainingProvisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop |
+            Where-Object { $_.DisplayName -in $storePackages })
+        $complete = ($state -and [int]$state.StoreRemovalComplete -eq 1)
+        return ($complete -and $remaining.Count -eq 0 -and $remainingProvisioned.Count -eq 0)
+    } catch {
+        return $false
+    }
+}
+if (Test-ZLagChoice 'StoreRemoved') {
+    $storeError = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'StoreRemovalError' -ErrorAction SilentlyContinue).StoreRemovalError
+    if ($storeError) { $report.Add('        Store: ' + $storeError) }
+}
+Add-ZLagResult 'Microsoft apps and services' 'RemoveMsServices' {
+    $servicesOff = Test-ZLagServicesDisabled @('OneSyncSvc', 'MapsBroker', 'PhoneSvc')
+    $appxState = Get-ItemProperty -LiteralPath $ZLagKey -Name 'AppxRemovalComplete' -ErrorAction SilentlyContinue
+    return ($servicesOff -and $appxState -and [int]$appxState.AppxRemovalComplete -eq 1)
+}
+if (Test-ZLagChoice 'RemoveMsServices') {
+    $appxFailures = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'AppxRemovalFailures' -ErrorAction SilentlyContinue).AppxRemovalFailures
+    if ($appxFailures) { $report.Add('        AppX: ' + $appxFailures) }
+}
+Add-ZLagResult 'Printing' 'RemovePrinting' {
+    $servicesOff = Test-ZLagServicesDisabled @('Spooler', 'PrintNotify')
+    return ($servicesOff -and $optionalFeatureFailures.Count -eq 0)
+}
+if (Test-ZLagChoice 'RemovePrinting' -and $optionalFeatureFailures.Count -gt 0) {
+    $report.Add('        Printing: ' + ($optionalFeatureFailures -join '; '))
+}
 Add-ZLagResult 'Windows Update' 'DisableUpdates' { Test-ZLagServicesDisabled @('wuauserv', 'UsoSvc') }
 $edgeState = 'PASS'
 if (Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") { $edgeState = 'CHECK' }
@@ -174,12 +211,13 @@ foreach ($runtime in @(@('Visual C++ 2015-2022', (Test-Path "$env:SystemRoot\Sys
     $report.Add("[$state] $($runtime[0])")
 }
 foreach ($effect in @(@('FxTaskbar', 'Z LAG Dock'), @('FxExplorer', 'Z LAG File Explorer'))) {
-    if (Test-ZLagChoice $effect[0]) {
-        $state = 'CHECK'
-        if (Test-ZLagChoice 'FxInstalled') { $state = 'PASS' }
-        $report.Add("[$state] $($effect[1]) (starts automatically)")
-    }
+    $state = 'CHECK'
+    if ((Test-ZLagChoice 'FxInstalled') -and (Test-ZLagChoice $effect[0])) { $state = 'PASS' }
+    $report.Add("[$state] $($effect[1]) (compulsory)")
 }
+$dockStatus = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallStatus' -ErrorAction SilentlyContinue).DockInstallStatus
+$dockError = (Get-ItemProperty -LiteralPath $ZLagKey -Name 'DockInstallError' -ErrorAction SilentlyContinue).DockInstallError
+if ($dockStatus -ne 'OK' -and $dockError) { $report.Add('        Dock: ' + $dockError) }
 Add-ZLagResult 'Notifications' 'DisableNotifications' { Test-ZLagServicesDisabled @('WpnService') }
 Add-ZLagResult 'System Restore' 'DisableRestore' { Test-ZLagServicesDisabled @('VSS') }
 

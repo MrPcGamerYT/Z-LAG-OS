@@ -12,6 +12,8 @@ actions:
       option: 'ms-remove'
       wait: true
       exeDir: true
+      # Windows 11 all-user AppX servicing needs the machine context.
+      runas: system
       command: |
         .\appx_remover.ps1 -Packages @(
           'Microsoft.Windows.SecureAssessmentBrowser',
@@ -50,7 +52,7 @@ actions:
           'OutlookPWA',
           'Microsoft.Microsoft3DViewer',
           'Microsoft.Advertising',
-          'MixedReality.Portal',
+          'Microsoft.MixedReality.Portal',
           'Microsoft.MSPaint',
           'Microsoft.StartExperiencesApp',
           'Microsoft.Copilot',
@@ -70,7 +72,15 @@ actions:
           'Microsoft.Wallet',
           'Microsoft.MicrosoftJournal',
           'Microsoft.M365Companions',
-          'Microsoft.Windows.Ai.Copilot.Provider'
+          'Microsoft.Windows.Ai.Copilot.Provider',
+          'Microsoft.WindowsNotepad',
+          'Microsoft.XboxGameCallableUI',
+          'Microsoft.Xbox.TCUI',
+          'Microsoft.XboxApp',
+          'Microsoft.XboxGameOverlay',
+          'Microsoft.XboxGamingOverlay',
+          'Microsoft.XboxIdentityProvider',
+          'Microsoft.XboxSpeechToTextOverlay'
         )
   # Clear AppX caches
   - !writeStatus: {status: 'Clearing AppX caches'}
@@ -123,4 +133,4 @@ actions:
     option: 'browser-chrome'
     runas: currentUserElevated
 
-  - !writeStatus: {status: '✅ All bloatware removed successfully! GPU drivers and critical apps kept intact!'}
+  - !writeStatus: {status: 'Bloatware removal pass finished; review the setup report for failed removals.'}

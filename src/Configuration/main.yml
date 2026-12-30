@@ -147,4 +147,4 @@ actions:
   - !status: {status: 'Checking your choices and writing the setup report'}
   - !task: {path: 'Tasks\\39_finalizeChoices.yml'}
 
-  - !status: {status: '✅ All optimizations applied. System will reboot automatically...'}
+  - !status: {status: 'Setup pass finished. Review Z LAG Setup Report.txt for CHECK items before rebooting.'}

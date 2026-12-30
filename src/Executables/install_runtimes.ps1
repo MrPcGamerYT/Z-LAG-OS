@@ -25,9 +25,14 @@ function Invoke-Setup([string]$File, [string]$Arguments) {
     if (@(0, 1638, 3010) -notcontains $run.ExitCode) { throw "setup exit code $($run.ExitCode)" }
 }
 
+$script:runtimeFailures = 0
+
 function Install-Runtime([string]$Label, [scriptblock]$Steps) {
     try { & $Steps; Write-Output "[Z-LAG] $Label installed" }
-    catch { Write-Output "[Z-LAG] $Label FAILED: $($_.Exception.Message)" }
+    catch {
+        $script:runtimeFailures++
+        Write-Output "[Z-LAG] $Label FAILED: $($_.Exception.Message)"
+    }
 }
 
 $x64 = [Environment]::Is64BitOperatingSystem
@@ -48,4 +53,8 @@ Install-Runtime '.NET Desktop Runtime 10' {
     Invoke-Setup (Get-MicrosoftFile "https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-$arch.exe" 'dotnet.exe') '/install /quiet /norestart'
 }
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+if ($script:runtimeFailures -gt 0) {
+    Write-Output "[Z-LAG] $script:runtimeFailures runtime installation(s) failed; see setup report."
+    exit 1
+}
 exit 0

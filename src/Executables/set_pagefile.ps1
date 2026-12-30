@@ -64,7 +64,7 @@ if ($freeMB -lt ($sizeMB + 8192)) {
 # Only manage the pagefile on the system drive.
 # NOTE: a system-managed ("automatically managed size") entry reports
 # InitialSize=0/MaximumSize=0 - it must NOT be treated as a fixed-size choice.
-$existing = @(Get-CimInstance -ClassName Win32_PageFileSet -Namespace 'root/cimv2' -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $pagefilePath })
+$existing = @(Get-CimInstance -ClassName Win32_PageFileSetting -Namespace 'root/cimv2' -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $pagefilePath })
 if ($existing.Count -gt 0) {
     if ($existing[0].InitialSize -eq $sizeMB -and $existing[0].MaximumSize -eq $sizeMB) {
         Log 'Fixed pagefile already configured - no changes.'
@@ -90,11 +90,11 @@ try {
     if ($existing.Count -gt 0) {
         Set-CimInstance -InputObject $existing[0] -Property @{ InitialSize = $sizeMB; MaximumSize = $sizeMB } -ErrorAction Stop | Out-Null
     } else {
-        $created = New-CimInstance -ClassName Win32_PageFileSet -Namespace 'root/cimv2' -Property @{
+        $created = New-CimInstance -ClassName Win32_PageFileSetting -Namespace 'root/cimv2' -Property @{
             Name = $pagefilePath; InitialSize = [uint32]$sizeMB; MaximumSize = [uint32]$sizeMB
         } -ErrorAction Stop
     }
-    $verified = @(Get-CimInstance -ClassName Win32_PageFileSet -ErrorAction Stop | Where-Object { $_.Name -eq $pagefilePath })
+    $verified = @(Get-CimInstance -ClassName Win32_PageFileSetting -ErrorAction Stop | Where-Object { $_.Name -eq $pagefilePath })
     if ($verified.Count -ne 1 -or $verified[0].InitialSize -ne $sizeMB -or $verified[0].MaximumSize -ne $sizeMB) {
         throw 'Pagefile configuration verification failed.'
     }

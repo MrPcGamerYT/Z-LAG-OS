@@ -31,6 +31,7 @@ class AuditGuardTests(unittest.TestCase):
     def test_current_contracts(self):
         validation.validate_audit_regressions()
         validation.validate_store_removal_contract()
+        validation.validate_failure_reporting()
         validation.validate_network_hosts_regressions()
         validation.validate_windows_compatibility()
         validation.validate_kernel_profile()
@@ -67,7 +68,7 @@ class AuditGuardTests(unittest.TestCase):
         self.assert_rejected('build-release.yml', 'set -euo pipefail', 'set -euo pipefail\n          git push origin :refs/tags/example')
 
     def test_broken_store_member_syntax(self):
-        self.assert_rejected('RemoveStoreServices.ps1', '$_.DisplayName -eq $Pkg', '$_ .DisplayName -eq $Pkg', validation.validate_store_removal_contract)
+        self.assert_rejected('RemoveStoreServices.ps1', '$_.PackageFullName', '$_ .PackageFullName', validation.validate_store_removal_contract)
 
     def test_readonly_host_assignment(self):
         self.assert_rejected('add_update_hosts.ps1', '$defenderEndpoints =', "$Host = 'bad'\n$defenderEndpoints =", validation.validate_network_hosts_regressions)
@@ -92,6 +93,34 @@ class AuditGuardTests(unittest.TestCase):
 
     def test_kernel_original_snapshot_is_preserved(self):
         self.assert_rejected('set_kernel_profile.ps1', '-NoClobber', '-Force', validation.validate_kernel_profile)
+
+    def test_appx_failure_gate_cannot_be_disabled(self):
+        self.assert_rejected('appx_remover.ps1', 'if (-not $complete) {', 'if ($false) {', validation.validate_failure_reporting)
+
+    def test_appx_removal_runs_twice(self):
+        self.assert_rejected(
+            'appx_remover.ps1',
+            'for ($pass = 1; $pass -le 2; $pass++)',
+            'for ($pass = 1; $pass -le 1; $pass++)',
+            validation.validate_appx_safety,
+        )
+
+    def test_store_removal_runs_twice(self):
+        self.assert_rejected(
+            'RemoveStoreServices.ps1',
+            'for ($pass = 1; $pass -le 2; $pass++)',
+            'for ($pass = 1; $pass -le 1; $pass++)',
+            validation.validate_appx_safety,
+        )
+
+    def test_store_report_must_include_engagement(self):
+        self.assert_rejected('finalize_choices.ps1', "'Microsoft.Services.Store.Engagement'", "'Microsoft.WindowsStore'", validation.validate_failure_reporting)
+
+    def test_pagefile_uses_real_wmi_class(self):
+        self.assert_rejected('set_pagefile.ps1', 'Win32_PageFileSetting', 'Win32_PageFileSet', validation.validate_audit_regressions)
+
+    def test_dock_error_must_reach_report(self):
+        self.assert_rejected('finalize_choices.ps1', 'DockInstallError', 'DockInstallStatus', validation.validate_failure_reporting)
 
 
 if __name__ == '__main__':

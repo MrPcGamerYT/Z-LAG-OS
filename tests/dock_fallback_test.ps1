@@ -15,7 +15,6 @@ $apiUrl = 'https://api.github.com/repos/MrPcGamerYT/ZLagDock/releases/latest'
 $temporaryCreated = $false
 $originalHash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
 $choiceBefore = @{}
-$choiceTest = @{}
 $choicesChanged = $false
 $logBefore = if (Test-Path -LiteralPath $logFile) { [IO.File]::ReadAllText($logFile) } else { '' }
 
@@ -66,11 +65,12 @@ try {
     $temporaryCreated = $true
 
     New-Item -Path $choiceKey -Force | Out-Null
+    # Simulate an old playbook with both optional markers disabled. The mandatory
+    # installer must turn them back on; the test restores the original values later.
     foreach ($marker in 'FxTaskbar', 'FxExplorer') {
         $property = Get-ItemProperty -LiteralPath $choiceKey -Name $marker -ErrorAction SilentlyContinue
         $choiceBefore[$marker] = if ($property) { $property.$marker } else { $null }
-        $choiceTest[$marker] = if ([string]$choiceBefore[$marker] -eq '1') { 0 } else { 1 }
-        Set-ItemProperty -LiteralPath $choiceKey -Name $marker -Value $choiceTest[$marker] -Type DWord -Force
+        Set-ItemProperty -LiteralPath $choiceKey -Name $marker -Value 0 -Type DWord -Force
         $choicesChanged = $true
     }
 
@@ -88,10 +88,10 @@ try {
         @(Get-ChildItem -LiteralPath $location -Filter 'ZLagDockShim*.dll' -ErrorAction SilentlyContinue).Count
     } else { 0 }
     $status = (Get-ItemProperty -LiteralPath $choiceKey -Name 'DockInstallStatus' -ErrorAction SilentlyContinue).DockInstallStatus
-    $choicesOk = $true
+    $mandatoryMarkersOk = $true
     foreach ($marker in 'FxTaskbar', 'FxExplorer') {
         $after = (Get-ItemProperty -LiteralPath $choiceKey -Name $marker).$marker
-        if ([string]$after -ne [string]$choiceTest[$marker]) { $choicesOk = $false }
+        if ([string]$after -ne '1') { $mandatoryMarkersOk = $false }
     }
     $checks = @(
         @{ Name = 'exit'; Value = ($setupExit -eq 0) },
@@ -102,7 +102,7 @@ try {
         @{ Name = 'registration'; Value = ($version -match '^7\.\d+\.\d+$') },
         @{ Name = 'files'; Value = ($exe -and (Test-Path -LiteralPath $exe) -and $shimCount -gt 0 -and (Test-Path -LiteralPath (Join-Path $location 'uninstall.exe'))) },
         @{ Name = 'status'; Value = ($status -eq 'OK') },
-        @{ Name = 'choices'; Value = $choicesOk }
+        @{ Name = 'mandatoryMarkers'; Value = $mandatoryMarkersOk }
     )
     $summary = ($checks | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '
     Write-Host ("::notice title=dockFallback::{0}" -f $summary)

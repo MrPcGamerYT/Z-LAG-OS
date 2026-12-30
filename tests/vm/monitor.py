@@ -71,7 +71,7 @@ while time.time() - start < 320 * 60:
 
 # Hand over every result file, in pieces.
 for path in sorted((base / 'shared').glob('*')):
-    if path.is_file() and path.suffix in ('.log', '.txt', '.jpg', '.csv'):
+    if path.is_file() and path.suffix in ('.log', '.txt', '.jpg', '.csv', '.json'):
         raw = path.read_bytes()[-600_000:]
         encoded = base64.b64encode(raw).decode()
         for part in range(0, len(encoded), 60000):
@@ -90,6 +90,18 @@ dock_ok = ('CHECK dockIntegration = PASS' in progress_text and
            'CHECK dockUninstall = PASS' in progress_text)
 if not dock_ok:
     print('dock installation/handoff/uninstall check missing or failed', flush=True)
-ok = ok and security_ok and dock_ok
+# A VM is not debloat-verified until the post-playbook inventory and Start
+# Menu capture both succeed. Remove scenarios must pass the complete requested
+# package/marker gate on both Windows versions; keep scenarios still need the
+# screenshot evidence.
+screenshot_ok = 'CHECK startMenuScreenshot = CAPTURED' in progress_text
+if not screenshot_ok:
+    print('Start Menu screenshot check missing or failed', flush=True)
+debloat_ok = True
+if name in ('win10-remove', 'win11-remove'):
+    debloat_ok = 'CHECK debloatRemoval = PASS' in progress_text
+    if not debloat_ok:
+        print(f'{name} complete debloat verification missing or failed', flush=True)
+ok = ok and security_ok and dock_ok and screenshot_ok and debloat_ok
 print('completed' if ok else 'did not complete', flush=True)
 raise SystemExit(0 if ok else 1)

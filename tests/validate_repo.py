@@ -408,7 +408,7 @@ def validate_performance_regressions() -> None:
     if not pf.is_file():
         fail("set_pagefile.ps1: fixed-pagefile script missing")
     pftext = pf.read_text(encoding="utf-8-sig")
-    for token in ("Win32_PageFileSet", "Win32_ComputerSystem", "AutomaticManagedPagefile"):
+    for token in ("Win32_PageFileSetting", "Win32_ComputerSystem", "AutomaticManagedPagefile"):
         if token not in pftext:
             fail(f"set_pagefile.ps1: missing {token!r}")
     adv = (TASKS / "23_advancedPerf.yml").read_text(encoding="utf-8-sig")
@@ -420,6 +420,10 @@ def validate_performance_regressions() -> None:
 def validate_appx_safety() -> None:
     """The AppX runtime protection set must never be removed from the keep list."""
     remover = (EXECUTABLES / "appx_remover.ps1").read_text(encoding="utf-8-sig")
+    for name in ("appx_remover.ps1", "RemoveStoreServices.ps1"):
+        text = (EXECUTABLES / name).read_text(encoding="utf-8-sig")
+        if "for ($pass = 1; $pass -le 2; $pass++)" not in text:
+            fail(f"{name}: two-pass removal contract missing")
     required_keeps = (
         "Microsoft.VCLibs",
         "Microsoft.UI.Xaml",
@@ -649,6 +653,39 @@ def validate_store_removal_contract() -> None:
         fail("AppX repair must leave account services on demand for Gaming Services")
 
 
+def validate_failure_reporting() -> None:
+    """Failed removals/downloads must remain visible in the final setup report."""
+    appx = (EXECUTABLES / 'appx_remover.ps1').read_text(encoding='utf-8-sig')
+    for token in ('Record-AppxFailure', 'Non-removable package left installed',
+                  'Still registered after removal', 'Still provisioned after removal',
+                  'AppxRemovalComplete', 'AppxRemovalFailures', 'if (-not $complete)'):
+        if token not in appx:
+            fail(f'appx_remover.ps1: failure/verification guard missing: {token}')
+    if re.search(r'catch\s*\{\s*\}', appx):
+        fail('appx_remover.ps1: an empty catch hides a failed removal')
+
+    final = (EXECUTABLES / 'finalize_choices.ps1').read_text(encoding='utf-8-sig')
+    for token in ('AppxRemovalComplete', 'AppxRemovalFailures', 'StoreRemovalComplete',
+                  'Microsoft.StorePurchaseApp', 'Microsoft.Services.Store.Engagement',
+                  'DockInstallError'):
+        if token not in final:
+            fail(f'finalize_choices.ps1: incomplete verification/error reporting: {token}')
+
+    store = (EXECUTABLES / 'RemoveStoreServices.ps1').read_text(encoding='utf-8-sig')
+    for token in ('StoreRemovalError', '$failures.Add("Could not remove',
+                  '$failures.Add("Could not deprovision'):
+        if token not in store:
+            fail(f'RemoveStoreServices.ps1: failure details are not retained: {token}')
+
+    runtimes = (EXECUTABLES / 'install_runtimes.ps1').read_text(encoding='utf-8-sig')
+    if '$script:runtimeFailures++' not in runtimes or 'if ($script:runtimeFailures -gt 0)' not in runtimes:
+        fail('install_runtimes.ps1: failed downloads must produce a nonzero exit')
+
+    advanced = (TASKS / '23_advancedPerf.yml').read_text(encoding='utf-8-sig')
+    if 'TrimEnd([char]58)' not in advanced or 'TrimEnd(":")' in advanced:
+        fail('23_advancedPerf.yml: inline PowerShell quoting can strip the drive-letter delimiter')
+
+
 def validate_audit_regressions() -> None:
     """Static regression guards, not substitutes for Windows integration tests."""
     gpu = (EXECUTABLES / 'set_gpu_scheduling.ps1').read_text(encoding='utf-8-sig')
@@ -659,9 +696,11 @@ def validate_audit_regressions() -> None:
         fail('Unknown GPU path must preserve existing HAGS preference')
 
     page = (EXECUTABLES / 'set_pagefile.ps1').read_text(encoding='utf-8-sig')
+    if re.search(r'Win32_PageFileSet\b', page):
+        fail('Pagefile logic must use Win32_PageFileSetting, not the nonexistent Win32_PageFileSet class')
     if re.search(r'^\s*Set-CimInstance -ClassName', page, re.M):
         fail('Set-CimInstance has no ClassName parameter')
-    for token in ('$env:SystemDrive', 'New-CimInstance -ClassName Win32_PageFileSet',
+    for token in ('$env:SystemDrive', 'New-CimInstance -ClassName Win32_PageFileSetting',
                   '-InputObject $cs', 'configuration verification failed',
                   'AutomaticManagedPagefile = $wasAutomatic', 'exit 1'):
         if token not in page:
@@ -789,6 +828,13 @@ def validate_choice_contract() -> None:
 
     library = (EXECUTABLES / "zlag_choices.ps1").read_text(encoding="utf-8-sig")
     saved = (TASKS / "01_resetZlagCore.yml").read_text(encoding="utf-8-sig")
+    for option in ('fx-taskbar', 'fx-explorer'):
+        if option in declared or option in used:
+            fail(f'{option} is compulsory and must not be a playbook option')
+    for marker in ('FxTaskbar', 'FxExplorer'):
+        marker_lines = [line for line in saved.splitlines() if f"value: '{marker}'" in line]
+        if len(marker_lines) != 1 or 'option:' in marker_lines[0] or "data: '1'" not in marker_lines[0]:
+            fail(f'01_resetZlagCore.yml: {marker} must be unconditionally enabled')
     for marker in re.findall(r"^\s{4}(\w+)\s*=\s*@\(", library, re.M):
         if f"value: '{marker}'" not in saved:
             fail(f"01_resetZlagCore.yml: choice marker {marker} is never saved")
@@ -872,6 +918,7 @@ def main() -> int:
     validate_start_menu_contract()
     validate_appx_safety()
     validate_store_removal_contract()
+    validate_failure_reporting()
     validate_audit_regressions()
     validate_network_hosts_regressions()
     validate_windows_compatibility()

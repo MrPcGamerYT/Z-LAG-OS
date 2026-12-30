@@ -3,12 +3,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $failed = $false
 $files = @(Get-ChildItem (Join-Path $root 'src/Executables') -Filter '*.ps1') +
-    @(Get-ChildItem $PSScriptRoot -Filter '*.ps1')
+    @(Get-ChildItem $PSScriptRoot -Filter '*.ps1') +
+    @(Get-ChildItem (Join-Path $PSScriptRoot 'vm') -Filter '*.ps1')
 foreach ($file in $files) {
     $tokens = $null
     $errors = $null
     [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
     foreach ($parseError in $errors) {
+        Write-Host ("::error file=$($file.Name),line=$($parseError.Extent.StartLineNumber),col=$($parseError.Extent.StartColumnNumber)::$($parseError.Message)")
         Write-Host ($file.Name + ':' + $parseError.Extent.StartLineNumber + ': ' + $parseError.Message)
         $failed = $true
     }
