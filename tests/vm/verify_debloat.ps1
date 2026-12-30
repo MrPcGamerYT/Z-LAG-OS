@@ -249,6 +249,23 @@ public static class ZLagStartMenu
         return count;
     }
 
+    public static void MinimizeCaptureConsole()
+    {
+        uint currentProcess = (uint)Process.GetCurrentProcess().Id;
+        foreach (ZLagWindowState window in GetWindows())
+        {
+            uint processId = 0;
+            GetWindowThreadProcessId(window.Handle, out processId);
+            bool ownConsole = processId == currentProcess && window.ClassName == "ConsoleWindowClass";
+            bool powershellConsole = window.ClassName == "ConsoleWindowClass" &&
+                window.Title.IndexOf("powershell.exe", StringComparison.OrdinalIgnoreCase) >= 0;
+            if ((ownConsole || powershellConsole) && window.Visible && !window.Iconic)
+            {
+                ShowWindow(window.Handle, 6); // SW_MINIMIZE
+            }
+        }
+    }
+
     public static bool ActivateWindow(IntPtr window)
     {
         if (window == IntPtr.Zero) { return false; }
@@ -391,6 +408,10 @@ public static class ZLagStartMenu
             return $lines
         }
 
+        # Hide the PowerShell console that hosts this capture. Otherwise its
+        # maximized window receives the Start keystrokes and covers the screen.
+        [ZLagStartMenu]::MinimizeCaptureConsole()
+        Start-Sleep -Seconds 1
         # Minimize only Explorer document windows. The old Shell.Application
         # MinimizeAll call could hang or asynchronously minimize Start itself.
         [ZLagStartMenu]::Dismiss()
