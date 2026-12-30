@@ -35,7 +35,7 @@ $script:chosen = @($ZLagFeatureServices.Keys)
 foreach ($name in $ZLagFeatureServices['RemoveXbox']) {
     Assert-True (-not (Test-ZLagServiceProtected -Name $name)) "$name must be removable when RemoveXbox is selected"
 }
-foreach ($name in @('InstallService', 'ClickToRunSvc', 'WslService', 'vmms')) {
+foreach ($name in @('GamingServices', 'GamingServicesNet', 'GameInputSvc', 'InstallService', 'wlidsvc', 'TokenBroker', 'ClickToRunSvc', 'WslService', 'vmms')) {
     Assert-True (Test-ZLagServiceProtected -Name $name) "$name must always be preserved"
 }
 Assert-True (-not (Test-ZLagServiceProtected -Name 'PrintWorkflowUserSvc_4a1f2')) 'Per-user instances must follow their feature'

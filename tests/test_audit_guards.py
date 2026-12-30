@@ -84,6 +84,22 @@ class AuditGuardTests(unittest.TestCase):
             validation.validate_xbox_option_contract,
         )
 
+    def test_generic_gaming_package_cannot_be_added_to_xbox_removal(self):
+        self.assert_rejected(
+            '04_appx.yml',
+            "          'Microsoft.XboxApp',",
+            "          'Microsoft.XboxApp',\n          'Microsoft.GamingServices',",
+            validation.validate_xbox_option_contract,
+        )
+
+    def test_generic_gaming_service_cannot_be_released(self):
+        self.assert_rejected(
+            'zlag_choices.ps1',
+            "RemoveXbox           = @('XblAuthManager'",
+            "RemoveXbox           = @('GamingServices', 'XblAuthManager'",
+            validation.validate_xbox_option_contract,
+        )
+
     def test_release_mutates_tag(self):
         self.assert_rejected('build-release.yml', 'set -euo pipefail', 'set -euo pipefail\n          git push origin :refs/tags/example')
 

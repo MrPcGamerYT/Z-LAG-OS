@@ -78,7 +78,8 @@ $KeepApps = @(
     'Microsoft.WindowsAppRuntime',      # Windows App SDK runtime (WinUI3 apps)
     'Microsoft.WindowsAppSDK',
     'Microsoft.DesktopAppInstaller',    # App Installer / winget
-    'Microsoft.GamingServices',         # protected except in explicit -RemoveXbox mode
+    'Microsoft.GamingServices',         # generic gaming service package: always protected
+    'Microsoft.GamingApp',              # generic gaming app: always protected
     'Microsoft.SecHealthUI',            # Windows Security UI
     'Microsoft.Windows.SecHealthUI',
     'Microsoft.AAD.BrokerPlugin',       # sign-in broker (apps hang without it)
@@ -93,17 +94,16 @@ $KeepApps = @(
     # NOTE: Microsoft.WindowsStore, Microsoft.WindowsCalculator, Microsoft.Windows.Photos,
     # Microsoft.YourPhone, Microsoft.SkypeApp, Microsoft.Bing*, Microsoft.Zune*, Clipchamp,
     # Disney, Spotify, Netflix, Teams and Copilot are NOT protected and WILL BE REMOVED.
-    # Xbox/Gaming packages are protected in normal mode and requested only in -RemoveXbox mode.
+    # Xbox packages are requested only in -RemoveXbox mode. GamingApp and
+    # GamingServices remain protected in both modes.
 )
 
 function Test-AppxProtectedName {
     param([string]$Value)
-    # Normal Microsoft-app removal must never take the Xbox/Gaming stack with it.
-    # In explicit Xbox mode, skip only the GamingServices keep entry; all GPU,
-    # runtime, shell and other essential protections still apply.
-    if (-not $RemoveXbox -and $Value -match '(?i)microsoft\.(xbox|gamingapp|gamingservices)') { return $true }
+    # Normal Microsoft-app removal must never take Xbox packages with it.
+    # Generic gaming packages remain protected by KeepApps in both modes.
+    if (-not $RemoveXbox -and $Value -match '(?i)microsoft\.xbox') { return $true }
     foreach ($keep in $KeepApps) {
-        if ($RemoveXbox -and $keep -eq 'Microsoft.GamingServices' -and $Value -like '*Microsoft.GamingServices*') { continue }
         if ($Value -like "*$keep*") { return $true }
     }
     return $false
@@ -255,12 +255,11 @@ for ($pass = 1; $pass -le 2; $pass++) {
     }
 }
 
-# Xbox mode also owns the gaming/Xbox service families. Stop and disable exact
-# service names and per-user instances; do not touch account, AppX runtime, GPU,
-# Office, Hyper-V, WSL or other protected services.
+# Xbox mode owns only Xbox/XBL service families. Stop and disable exact service
+# names and per-user instances. Generic gaming services, Windows account/login
+# services, AppX runtime, GPU, Office, Hyper-V, WSL and other protections stay intact.
 if ($RemoveXbox) {
-    $xboxServices = @('GamingServices', 'GamingServicesNet', 'GameInputSvc',
-        'XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc')
+    $xboxServices = @('XblAuthManager', 'XblGameSave', 'XboxNetApiSvc', 'XboxGipSvc')
     $serviceRoot = 'HKLM:\SYSTEM\CurrentControlSet\Services'
     foreach ($service in $xboxServices) {
         try {
@@ -335,7 +334,7 @@ if (-not $complete) {
     exit 1
 }
 if ($RemoveXbox) {
-    Write-Output 'Xbox removal verified. Xbox packages removed and gaming services disabled; other protected apps kept intact.'
+    Write-Output 'Xbox removal verified. Xbox packages and Xbox/XBL services removed; generic gaming services kept intact.'
 } else {
     Write-Output 'AppX removal verified. Protected apps (NVIDIA, AMD, Intel, essential system apps) kept intact.'
 }

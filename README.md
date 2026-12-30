@@ -108,7 +108,7 @@ Reboot and compare frame-time percentiles under the same workload. See
   crash or hang until the runtime is reinstalled. AppX repair cannot fix this.
 - Store removal can break apps requiring Store licensing or Microsoft-account
   sign-in. Demand-start account services may still run on demand. Removing Xbox
-  explicitly can also break games that depend on Xbox/Gaming Services.
+  explicitly can also break games that depend on Xbox/XBL services.
 - A restore point does not back up personal files or guarantee reversal of package
   removal. Back up data and test on a disposable Windows VM first.
 - Local OneDrive documents, event logs and the Recycle Bin are preserved by the
@@ -127,8 +127,8 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 | Bluetooth | Keep | Services, devices, Send To entry, settings page |
 | Wi-Fi | Keep | Adapters, services, settings page (Ethernet users only) |
 | Microsoft Store | Keep | **The Store only** |
-| Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. Xbox and Gaming Services are controlled by the separate option below |
-| Xbox and Gaming Services | Keep | Removes the listed Xbox/Gaming AppX packages and stops/disables their related services. Other Microsoft apps are unaffected |
+| Microsoft apps and services | Keep | Microsoft apps (including Photos, Calculator, Snipping Tool), OneDrive, Teams, Copilot, Widgets and their services. Xbox/Xbox-related services are controlled by the separate option below; generic gaming services stay preserved |
+| Xbox and Xbox-related services | Keep | Removes the listed Xbox AppX packages and stops/disables Xbox/XBL-related services. Generic gaming services and other Microsoft apps are unaffected |
 | Printing and scanning | Keep | Spooler and scan services, Print menu entries, Print to PDF, settings page |
 | Windows Update | On | Update services, policies, hosts, tasks, settings page |
 | Notifications | Keep | All popups, the notification history and the notification service |
@@ -136,7 +136,7 @@ Every removal is your choice. **The default keeps the feature.** Each option onl
 
 **Compulsory features:** Z LAG Dock and the Z LAG File Explorer appearance are always installed/applied. They are not optional tick boxes in the setup wizard.
 
-**Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V and WSL. Xbox and Gaming Services are preserved by default; only the separate **Remove Xbox** choice releases them.
+**Always preserved:** graphics drivers and GPU apps, your installed software and its startup entries, Office, Hyper-V and WSL. Generic gaming services are always preserved. Xbox and Xbox-related services are preserved by default; only the separate **Remove Xbox** choice releases them.
 
 After setup, **`Z LAG Setup Report.txt`** on the desktop lists every choice with PASS, or CHECK if it needs a restart or a look.
 
@@ -254,7 +254,7 @@ See [Setup Options](#-setup-options).
 - **Memory compression** — kept ON (prevents pagefile hitching on 8/16 GB systems)
 - **Networking core** — TCP/IP, DHCP, DNS cache, firewall; Wi-Fi/Bluetooth kept unless you opt out
 - **Your software** — startup entries, installed Office, Hyper-V and WSL
-- **Xbox and Gaming Services (default)** — kept unless you explicitly choose **Remove Xbox**; that option removes the listed packages and disables the related services
+- **Xbox and Xbox-related services (default)** — kept unless you explicitly choose **Remove Xbox**; that option removes the listed Xbox packages and disables Xbox/XBL services. Generic gaming services and Windows account/login services stay protected
 - **Boot-critical services** — anything with Start ≤ 1 is never touched; the OS always boots cleanly
 - **Visual C++ 2015-2022 (x86/x64), DirectX June 2010, .NET Desktop Runtime 10** — downloaded from Microsoft, signature-checked and installed; .NET Framework is kept
 
@@ -293,9 +293,9 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 <details>
 <summary><b>v6.5 — Xbox removal is opt-in</summary>
 
-- Xbox apps and Gaming Services are kept by default; `ms-remove` no longer targets them.
-- New **Xbox and Gaming Services** setup page with default **Keep** and explicit **Remove Xbox** choice.
-- The opt-in pass removes the listed Xbox/Gaming packages, stops and disables related services, and reports remaining packages or services as CHECK.
+- Xbox apps and Xbox-related services are kept by default; `ms-remove` no longer targets them. Generic gaming services remain preserved.
+- New **Xbox and Xbox-related services** setup page with default **Keep** and explicit **Remove Xbox** choice.
+- The opt-in pass removes the listed Xbox packages, stops and disables Xbox/XBL services, and reports remaining packages or services as CHECK.
 - Store-only removal, GPU/vendor packages, account/AppX runtime, Office, Hyper-V and WSL protections are unchanged.
 </details>
 
@@ -335,7 +335,7 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 
 - New separate options: Microsoft apps and services, printing, Windows Update on/off, notifications, System Restore, PC rename
 - Desktop or laptop question; both run at maximum performance
-- "Remove Store" was scoped to the Store only; Xbox/Gaming Services later gained a separate opt-in removal option
+- "Remove Store" was scoped to the Store only; Xbox/XBL services later gained a separate opt-in removal option
 - Debloat passes and the boot watchdog check your choices before disabling a service
 - Removing Defender also removes the Windows Security app entry and the right-click scan entry
 - Startup programs are no longer wiped; your software and graphics drivers are left alone
@@ -365,7 +365,7 @@ Windows 10/11 VM and real-hardware testing. See `docs/windows-compatibility.md`.
 - Timer-resolution diagnostic in the Gaming Core; reversible kernel profile with verified values, first-run snapshot and rollback
 - **GPU-aware HAGS** (`set_gpu_scheduling.ps1`): requests HAGS using `HwSchMode=2` for recognized modern GPUs; unknown/legacy adapters retain their current preference. Driver support and performance gains require testing on the target hardware.
 - **Fixed-size pagefile** (`set_pagefile.ps1`): clamp(RAM, 4–16 GB) on the actual system drive, with free-space/user-fixed guards, verification and rollback on failure. A fixed cap can exhaust commit under heavy workloads; use Windows system-managed sizing when needed. It does not guarantee fewer frame-time spikes or sufficient crash-dump space.
-- **GameXc (Gaming Services)** was added to the Win11 service floor in this release; the current Xbox option now governs whether that service is kept or disabled
+- **GameXc (Gaming Services)** was added to the Win11 service floor in this release; generic gaming services remain outside the Xbox-only removal option
 
 **Version metadata synced** (README badge/footer now match the playbook).
 </details>
