@@ -6,7 +6,8 @@ param(
     [string]$RepoRoot = 'C:\zlagvm\repo',
     [string[]]$Options = @(),
     [switch]$Baseline,
-    [switch]$CaptureStartMenu
+    [switch]$CaptureStartMenu,
+    [switch]$CaptureOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -485,6 +486,18 @@ public static class ZLagStartMenu
     }
 }
 
+if ($CaptureOnly) {
+    try {
+        New-Item -ItemType Directory -Path $Results -Force | Out-Null
+        $captureResult = Capture-StartMenu
+        Write-Check 'startMenuScreenshot' $captureResult
+        if ($captureResult -notlike 'CAPTURED*') { exit 1 }
+        exit 0
+    } catch {
+        Write-Check 'startMenuScreenshot' "FAIL: $($_.Exception.Message)"
+        exit 1
+    }
+}
 
 try {
     New-Item -ItemType Directory -Path $Results -Force | Out-Null

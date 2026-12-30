@@ -308,8 +308,41 @@ Set-Content '$home_\behaviour.done' 1
             "FAIL: exit=$($run.ExitCode) registered=$([bool]$stillRegistration) task=$([bool]$stillTask) exe=$stillExe process=$process dockWindow=$dockWindow taskbarVisible=$taskbarVisible"
         }
     }
-    & $debloatVerifier -Results $results -RepoRoot "$home_\repo" -Options $vmOptions -CaptureStartMenu
+    & $debloatVerifier -Results $results -RepoRoot "$home_\repo" -Options $vmOptions
     if ($LASTEXITCODE -ne 0) { Log "CHECK debloatVerifier = FAIL: exit $LASTEXITCODE" }
+
+    # Start input and foreground inspection must use the same limited interactive
+    # context as visual_test.ps1. An elevated scheduled task can have its Start
+    # keystrokes blocked by the shell, even though its inventory checks need admin.
+    $captureWrapper = Join-Path $home_ 'capture-start-menu.ps1'
+    $captureExit = Join-Path $home_ 'capture.exit'
+    $captureDone = Join-Path $home_ 'capture.done'
+    Remove-Item $captureExit, $captureDone -Force -ErrorAction SilentlyContinue
+    Set-Content $captureWrapper @"
+`$code = 1
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$debloatVerifier' -CaptureOnly -Results '$results' -RepoRoot '$home_\repo' *> '$results\capture.log'
+    `$code = `$LASTEXITCODE
+} catch { `$code = 1 }
+Set-Content '$captureExit' `$code
+Set-Content '$captureDone' 1
+"@
+    $captureStarted = $false
+    try {
+        Register-Logon 'ZLagStartCapture' $captureWrapper 'Limited'
+        Start-ScheduledTask -TaskName 'ZLagStartCapture'
+        $captureStarted = $true
+    } catch { Log "CHECK debloatVerifier = FAIL: $($_.Exception.Message)" }
+    if ($captureStarted) {
+        for ($i = 0; $i -lt 120 -and -not (Test-Path $captureDone); $i++) { Start-Sleep -Seconds 10 }
+    }
+    Log "Start capture finished: $(Test-Path $captureDone)"
+    if (Test-Path $captureExit) {
+        $captureExitCode = [int](Get-Content $captureExit -Raw)
+        if ($captureExitCode -ne 0) { Log "CHECK debloatVerifier = FAIL: capture exit $captureExitCode" }
+    } else {
+        Log 'CHECK debloatVerifier = FAIL: capture task did not finish'
+    }
     Start-Sleep -Seconds 5
     & robocopy.exe $results \\host.lan\Data /E /R:3 /W:5 | Out-Null
     Log 'DONE'
