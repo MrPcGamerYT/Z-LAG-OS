@@ -149,89 +149,97 @@ foreach ($package in $Packages) {
 }
 
 $nonRemovableRequests = @()
-try {
-    $allPackages = @(Get-AppxInventory)
-} catch {
-    Record-AppxFailure "Could not enumerate installed AppX packages: $($_.Exception.Message)"
-    $allPackages = @()
-}
+for ($pass = 1; $pass -le 2; $pass++) {
+    Write-Output "[Z-LAG] AppX removal pass $pass of 2"
+    # Refresh inventory and failure state on every pass. The final inventory
+    # check below remains authoritative if a transient first-pass error clears.
+    $removalFailures = @()
+    $removalErrors = @()
+    $nonRemovableRequests = @()
+    try {
+        $allPackages = @(Get-AppxInventory)
+    } catch {
+        Record-AppxFailure "Could not enumerate installed AppX packages: $($_.Exception.Message)"
+        $allPackages = @()
+    }
 
-foreach ($package in $FilteredPackages) {
-    $matchingPackages = @(Get-AppxRemovalCandidates -Packages $allPackages -Requested $package)
+    foreach ($package in $FilteredPackages) {
+        $matchingPackages = @(Get-AppxRemovalCandidates -Packages $allPackages -Requested $package)
 
-    foreach ($pkg in $matchingPackages) {
-        $fullPackageName = $pkg.PackageFullName
-        $packageFamilyName = $pkg.PackageFamilyName
+        foreach ($pkg in $matchingPackages) {
+            $fullPackageName = $pkg.PackageFullName
+            $packageFamilyName = $pkg.PackageFamilyName
 
-        # Double-check we're not removing critical apps
-        $isProtected = $false
-        foreach ($keep in $KeepApps) {
-            if ($fullPackageName -like "*$keep*" -or $packageFamilyName -like "*$keep*") {
-                $isProtected = $true
-                Write-Host "Protected package skipped: $fullPackageName"
-                break
+            # Double-check we're not removing critical apps
+            $isProtected = $false
+            foreach ($keep in $KeepApps) {
+                if ($fullPackageName -like "*$keep*" -or $packageFamilyName -like "*$keep*") {
+                    $isProtected = $true
+                    Write-Host "Protected package skipped: $fullPackageName"
+                    break
+                }
             }
-        }
-        
-        if ($isProtected) { continue }
 
-        if ($pkg.NonRemovable -eq 1) {
-            $nonRemovableRequests += $package
-            Record-AppxFailure "Non-removable package left installed: $packageFamilyName"
-            continue
-        }
+            if ($isProtected) { continue }
 
-        Write-Host "Removing package: $($fullPackageName)"
+            if ($pkg.NonRemovable -eq 1) {
+                $nonRemovableRequests += $package
+                Record-AppxFailure "Non-removable package left installed: $packageFamilyName"
+                continue
+            }
 
-        foreach ($userInfo in $pkg.PackageUserInformation) {
-            $userSid = $userInfo.UserSecurityID.SID
-            if (-not $userSid) { continue }
+            Write-Host "Removing package: $($fullPackageName)"
+
+            foreach ($userInfo in $pkg.PackageUserInformation) {
+                $userSid = $userInfo.UserSecurityID.SID
+                if (-not $userSid) { continue }
+
+                try {
+                    if ($Unregister) {
+                        # PreserveRoamableApplicationData is not valid with -User or
+                        # -AllUsers; the unregister path targets the current user.
+                        Remove-AppxPackage -Package $fullPackageName -ErrorAction Stop | Out-Null
+                    } else {
+                        Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
+                    }
+                } catch {
+                    Record-AppxRemovalError "Could not remove $fullPackageName for user ${userSid}: $($_.Exception.Message)"
+                }
+            }
 
             try {
-                if ($Unregister) {
-                    # PreserveRoamableApplicationData is not valid with -User or
-                    # -AllUsers; the unregister path targets the current user.
-                    Remove-AppxPackage -Package $fullPackageName -ErrorAction Stop | Out-Null
-                } else {
-                    Remove-AppxPackage -Package $fullPackageName -User $userSid -ErrorAction Stop | Out-Null
-                }
+                Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
             } catch {
-                Record-AppxRemovalError "Could not remove $fullPackageName for user ${userSid}: $($_.Exception.Message)"
+                Record-AppxRemovalError "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
             }
         }
-
-        try {
-            Remove-AppxPackage -Package $fullPackageName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            Record-AppxRemovalError "Could not remove $fullPackageName for all users: $($_.Exception.Message)"
-        }
     }
-}
 
-# Remove selected packages from the image provisioning store as well. This prevents
-# them being registered again for a new profile, while the protected-name check remains in force.
-try {
-    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-} catch {
-    Record-AppxFailure "Could not enumerate provisioned AppX packages: $($_.Exception.Message)"
-    $provisioned = @()
-}
-foreach ($package in $FilteredPackages) {
-    # Do not try to bypass Windows' NonRemovable safety gate through provisioning.
-    if ($nonRemovableRequests -contains $package) { continue }
-    $matches = @($provisioned | Where-Object {
-        (Test-AppxRequestedPackage -Package $_ -Requested $package) -and -not (Test-AppxExcludedPackage -Package $_)
-    })
-    foreach ($pkg in $matches) {
-        $identity = [string]$pkg.PackageFullName + ' ' + [string]$pkg.PackageName + ' ' + [string]$pkg.DisplayName
-        if (Test-AppxProtectedName $identity) {
-            Write-Output "[Z-LAG] Protected provisioned package skipped: $identity"
-            continue
-        }
-        try {
-            Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            Record-AppxRemovalError "Could not deprovision $($pkg.DisplayName): $($_.Exception.Message)"
+    # Remove selected packages from the image provisioning store as well. This prevents
+    # them being registered again for a new profile, while the protected-name check remains in force.
+    try {
+        $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+    } catch {
+        Record-AppxFailure "Could not enumerate provisioned AppX packages: $($_.Exception.Message)"
+        $provisioned = @()
+    }
+    foreach ($package in $FilteredPackages) {
+        # Do not try to bypass Windows' NonRemovable safety gate through provisioning.
+        if ($nonRemovableRequests -contains $package) { continue }
+        $matches = @($provisioned | Where-Object {
+            (Test-AppxRequestedPackage -Package $_ -Requested $package) -and -not (Test-AppxExcludedPackage -Package $_)
+        })
+        foreach ($pkg in $matches) {
+            $identity = [string]$pkg.PackageFullName + ' ' + [string]$pkg.PackageName + ' ' + [string]$pkg.DisplayName
+            if (Test-AppxProtectedName $identity) {
+                Write-Output "[Z-LAG] Protected provisioned package skipped: $identity"
+                continue
+            }
+            try {
+                Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -AllUsers -ErrorAction Stop | Out-Null
+            } catch {
+                Record-AppxRemovalError "Could not deprovision $($pkg.DisplayName): $($_.Exception.Message)"
+            }
         }
     }
 }

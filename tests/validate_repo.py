@@ -420,6 +420,10 @@ def validate_performance_regressions() -> None:
 def validate_appx_safety() -> None:
     """The AppX runtime protection set must never be removed from the keep list."""
     remover = (EXECUTABLES / "appx_remover.ps1").read_text(encoding="utf-8-sig")
+    for name in ("appx_remover.ps1", "RemoveStoreServices.ps1"):
+        text = (EXECUTABLES / name).read_text(encoding="utf-8-sig")
+        if "for ($pass = 1; $pass -le 2; $pass++)" not in text:
+            fail(f"{name}: two-pass removal contract missing")
     required_keeps = (
         "Microsoft.VCLibs",
         "Microsoft.UI.Xaml",

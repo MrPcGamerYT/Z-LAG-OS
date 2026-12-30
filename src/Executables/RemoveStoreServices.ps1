@@ -78,30 +78,37 @@ foreach ($name in @('AppXSvc', 'ClipSVC', 'StateRepository')) {
         & sc.exe config $name start= demand | Out-Null
     }
 }
-try {
-    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
-    $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
-} catch {
-    $message = "Cannot enumerate AppX packages: $($_.Exception.Message)"
-    Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
-    Write-Error ("[Z-LAG] " + $message)
-    exit 1
-}
-foreach ($Pkg in $StorePackages) {
-    Get-StoreRemovalCandidates -Packages $installed -Request $Pkg | ForEach-Object {
-        try {
-            Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            $failures.Add("Could not remove $Pkg : $($_.Exception.Message)")
-            Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
+for ($pass = 1; $pass -le 2; $pass++) {
+    Write-Output "[Z-LAG] Store package removal pass $pass of 2"
+    try {
+        $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop)
+        $installed = @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle,Main,Framework -ErrorAction Stop)
+    } catch {
+        $message = "Cannot enumerate AppX packages on pass $pass: $($_.Exception.Message)"
+        if ($pass -eq 2) {
+            Set-ItemProperty -Path $ZlagKey -Name StoreRemovalError -Value $message -Type String -Force -ErrorAction SilentlyContinue
+            Write-Error ("[Z-LAG] " + $message)
+            exit 1
         }
+        Write-Warning "[Z-LAG] $message; retrying with a fresh inventory"
+        continue
     }
-    $provisioned | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
-        try {
-            Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
-        } catch {
-            $failures.Add("Could not deprovision $Pkg : $($_.Exception.Message)")
-            Write-Warning ("[Z-LAG] Deprovision failed: " + $_.Exception.Message)
+    foreach ($Pkg in $StorePackages) {
+        Get-StoreRemovalCandidates -Packages $installed -Request $Pkg | ForEach-Object {
+            try {
+                Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop | Out-Null
+            } catch {
+                $failures.Add("Could not remove $Pkg : $($_.Exception.Message)")
+                Write-Warning ("[Z-LAG] Could not remove " + $Pkg + ': ' + $_.Exception.Message)
+            }
+        }
+        $provisioned | Where-Object { (Test-StorePackageRequest -Pkg $_ -Request $Pkg) -and -not (Test-ZLagProtectedVendor -Pkg $_) } | ForEach-Object {
+            try {
+                Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
+            } catch {
+                $failures.Add("Could not deprovision $Pkg : $($_.Exception.Message)")
+                Write-Warning ("[Z-LAG] Deprovision failed: " + $_.Exception.Message)
+            }
         }
     }
 }

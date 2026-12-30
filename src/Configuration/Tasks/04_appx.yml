@@ -72,7 +72,15 @@ actions:
           'Microsoft.Wallet',
           'Microsoft.MicrosoftJournal',
           'Microsoft.M365Companions',
-          'Microsoft.Windows.Ai.Copilot.Provider'
+          'Microsoft.Windows.Ai.Copilot.Provider',
+          'Microsoft.WindowsNotepad',
+          'Microsoft.XboxGameCallableUI',
+          'Microsoft.Xbox.TCUI',
+          'Microsoft.XboxApp',
+          'Microsoft.XboxGameOverlay',
+          'Microsoft.XboxGamingOverlay',
+          'Microsoft.XboxIdentityProvider',
+          'Microsoft.XboxSpeechToTextOverlay'
         )
   # Clear AppX caches
   - !writeStatus: {status: 'Clearing AppX caches'}

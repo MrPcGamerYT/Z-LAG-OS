@@ -97,6 +97,22 @@ class AuditGuardTests(unittest.TestCase):
     def test_appx_failure_gate_cannot_be_disabled(self):
         self.assert_rejected('appx_remover.ps1', 'if (-not $complete) {', 'if ($false) {', validation.validate_failure_reporting)
 
+    def test_appx_removal_runs_twice(self):
+        self.assert_rejected(
+            'appx_remover.ps1',
+            'for ($pass = 1; $pass -le 2; $pass++)',
+            'for ($pass = 1; $pass -le 1; $pass++)',
+            validation.validate_appx_safety,
+        )
+
+    def test_store_removal_runs_twice(self):
+        self.assert_rejected(
+            'RemoveStoreServices.ps1',
+            'for ($pass = 1; $pass -le 2; $pass++)',
+            'for ($pass = 1; $pass -le 1; $pass++)',
+            validation.validate_appx_safety,
+        )
+
     def test_store_report_must_include_engagement(self):
         self.assert_rejected('finalize_choices.ps1', "'Microsoft.Services.Store.Engagement'", "'Microsoft.WindowsStore'", validation.validate_failure_reporting)
 
